@@ -1,0 +1,19 @@
+[package]
+name = "nukar"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+tokio = { version = "1.32", features = ["full"] }         # Async runtime
+async-trait = "0.1"                                       # Async traits
+rusqlite = { version = "0.29.0", features = ["bundled"] } # SQLite database
+sqlx = { version = "0.7", features = ["runtime-tokio", "sqlite"] } # Async SQLite
+serde = { version = "1.0", features = ["derive"] }        # Serialization
+serde_json = "1.0"                                        # JSON handling
+chrono = { version = "0.4", features = ["serde"] }        # Date/time handling
+tui = "0.19"                                              # Terminal UI
+crossterm = "0.25"                                        # Terminal manipulation
+uuid = { version = "1.4", features = ["v4", "serde"] }    # Unique IDs
+bcrypt = "0.15"                                           # Password hashing
+anyhow = "1.0"                                            # Error handling
+thiserror = "1.0"                                         # Error definitions
