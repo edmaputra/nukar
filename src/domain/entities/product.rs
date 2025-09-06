@@ -28,6 +28,10 @@ pub struct ProductStock {
     pub quantity: i32,
     pub unit_price: f64,
     pub movement_type: StockMovementType,
+    pub batch_number: Option<String>,
+    pub manufacture_date: Option<chrono::DateTime<chrono::Utc>>,
+    pub expiry_date: Option<chrono::DateTime<chrono::Utc>>,
+    pub supplier_id: Option<String>,
     pub notes: Option<String>,
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
@@ -77,6 +81,10 @@ impl ProductStock {
         quantity: i32,
         unit_price: f64,
         movement_type: StockMovementType,
+        batch_number: Option<String>,
+        manufacture_date: Option<chrono::DateTime<chrono::Utc>>,
+        expiry_date: Option<chrono::DateTime<chrono::Utc>>,
+        supplier_id: Option<String>,
         notes: Option<String>,
     ) -> Self {
         let now = chrono::Utc::now();
@@ -86,8 +94,53 @@ impl ProductStock {
             quantity,
             unit_price,
             movement_type,
+            batch_number,
+            manufacture_date,
+            expiry_date,
+            supplier_id,
             notes,
             created_at: now,
+        }
+    }
+
+    pub fn new_simple(
+        product_id: String,
+        quantity: i32,
+        unit_price: f64,
+        movement_type: StockMovementType,
+        notes: Option<String>,
+    ) -> Self {
+        Self::new(
+            product_id,
+            quantity,
+            unit_price,
+            movement_type,
+            None, // batch_number
+            None, // manufacture_date
+            None, // expiry_date
+            None, // supplier_id
+            notes,
+        )
+    }
+
+    pub fn is_expired(&self) -> bool {
+        match self.expiry_date {
+            Some(expiry) => chrono::Utc::now() > expiry,
+            None => false,
+        }
+    }
+
+    pub fn days_until_expiry(&self) -> Option<i32> {
+        self.expiry_date.map(|expiry| {
+            let diff = expiry - chrono::Utc::now();
+            diff.num_days() as i32
+        })
+    }
+
+    pub fn is_near_expiry(&self, days_threshold: i32) -> bool {
+        match self.days_until_expiry() {
+            Some(days) => days >= 0 && days <= days_threshold,
+            None => false,
         }
     }
 }

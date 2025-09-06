@@ -146,7 +146,7 @@ where
     PS: ProductStockRepository + Send + Sync,
 {
     async fn execute(&self, product_id: String, quantity: i32, unit_price: f64, notes: Option<String>) -> Result<ProductStock> {
-        let stock = ProductStock::new(
+        let stock = ProductStock::new_simple(
             product_id,
             quantity,
             unit_price,
@@ -170,7 +170,7 @@ where
             .await?
             .ok_or_else(|| anyhow::anyhow!("No price found for product"))?;
 
-        let stock = ProductStock::new(
+        let stock = ProductStock::new_simple(
             product_id,
             quantity,
             current_price.price,
@@ -194,7 +194,7 @@ where
             .await?
             .ok_or_else(|| anyhow::anyhow!("No price found for product"))?;
 
-        let stock = ProductStock::new(
+        let stock = ProductStock::new_simple(
             product_id,
             quantity,
             current_price.price,

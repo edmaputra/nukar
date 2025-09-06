@@ -245,8 +245,12 @@ impl ProductStockRepository for SqliteProductStockRepository {
     async fn create(&self, stock: ProductStock) -> Result<ProductStock> {
         sqlx::query!(
             r#"
-            INSERT INTO product_stocks (id, product_id, quantity, unit_price, movement_type, notes, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO product_stocks (
+                id, product_id, quantity, unit_price, movement_type, 
+                batch_number, manufacture_date, expiry_date, supplier_id, 
+                notes, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             "#,
             stock.id,
             stock.product_id,
@@ -257,6 +261,10 @@ impl ProductStockRepository for SqliteProductStockRepository {
                 StockMovementType::StockOut => "StockOut",
                 StockMovementType::Adjustment => "Adjustment",
             },
+            stock.batch_number,
+            stock.manufacture_date,
+            stock.expiry_date,
+            stock.supplier_id,
             stock.notes,
             stock.created_at,
         )
@@ -269,7 +277,10 @@ impl ProductStockRepository for SqliteProductStockRepository {
     async fn find_movements(&self, product_id: &str) -> Result<Vec<ProductStock>> {
         let records = sqlx::query!(
             r#"
-            SELECT id, product_id, quantity, unit_price, movement_type, notes, created_at
+            SELECT 
+                id, product_id, quantity, unit_price, movement_type, 
+                batch_number, manufacture_date, expiry_date, supplier_id,
+                notes, created_at
             FROM product_stocks
             WHERE product_id = ?
             ORDER BY created_at DESC
@@ -291,6 +302,10 @@ impl ProductStockRepository for SqliteProductStockRepository {
                     "StockOut" => StockMovementType::StockOut,
                     _ => StockMovementType::Adjustment,
                 },
+                batch_number: r.batch_number,
+                manufacture_date: r.manufacture_date,
+                expiry_date: r.expiry_date,
+                supplier_id: r.supplier_id,
                 notes: r.notes,
                 created_at: r.created_at,
             })
@@ -360,6 +375,126 @@ impl ProductStockRepository for SqliteProductStockRepository {
                     },
                     r.stock_level,
                 )
+            })
+            .collect())
+    }
+    
+    async fn find_expiring_stock(&self, days_ahead: i32) -> Result<Vec<ProductStock>> {
+        let cutoff_date = chrono::Utc::now() + chrono::Duration::days(days_ahead as i64);
+        
+        let records = sqlx::query!(
+            r#"
+            SELECT 
+                id, product_id, quantity, unit_price, movement_type, 
+                batch_number, manufacture_date, expiry_date, supplier_id,
+                notes, created_at
+            FROM product_stocks
+            WHERE expiry_date IS NOT NULL 
+            AND expiry_date <= ?
+            AND expiry_date > ?
+            ORDER BY expiry_date ASC
+            "#,
+            cutoff_date,
+            chrono::Utc::now()
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(records
+            .into_iter()
+            .map(|r| ProductStock {
+                id: r.id,
+                product_id: r.product_id,
+                quantity: r.quantity,
+                unit_price: r.unit_price,
+                movement_type: match r.movement_type.as_str() {
+                    "StockIn" => StockMovementType::StockIn,
+                    "StockOut" => StockMovementType::StockOut,
+                    _ => StockMovementType::Adjustment,
+                },
+                batch_number: r.batch_number,
+                manufacture_date: r.manufacture_date,
+                expiry_date: r.expiry_date,
+                supplier_id: r.supplier_id,
+                notes: r.notes,
+                created_at: r.created_at,
+            })
+            .collect())
+    }
+
+    async fn find_expired_stock(&self) -> Result<Vec<ProductStock>> {
+        let records = sqlx::query!(
+            r#"
+            SELECT 
+                id, product_id, quantity, unit_price, movement_type, 
+                batch_number, manufacture_date, expiry_date, supplier_id,
+                notes, created_at
+            FROM product_stocks
+            WHERE expiry_date IS NOT NULL 
+            AND expiry_date <= ?
+            ORDER BY expiry_date ASC
+            "#,
+            chrono::Utc::now()
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(records
+            .into_iter()
+            .map(|r| ProductStock {
+                id: r.id,
+                product_id: r.product_id,
+                quantity: r.quantity,
+                unit_price: r.unit_price,
+                movement_type: match r.movement_type.as_str() {
+                    "StockIn" => StockMovementType::StockIn,
+                    "StockOut" => StockMovementType::StockOut,
+                    _ => StockMovementType::Adjustment,
+                },
+                batch_number: r.batch_number,
+                manufacture_date: r.manufacture_date,
+                expiry_date: r.expiry_date,
+                supplier_id: r.supplier_id,
+                notes: r.notes,
+                created_at: r.created_at,
+            })
+            .collect())
+    }
+
+    async fn find_by_batch(&self, batch_number: &str) -> Result<Vec<ProductStock>> {
+        let records = sqlx::query!(
+            r#"
+            SELECT 
+                id, product_id, quantity, unit_price, movement_type, 
+                batch_number, manufacture_date, expiry_date, supplier_id,
+                notes, created_at
+            FROM product_stocks
+            WHERE batch_number = ?
+            ORDER BY created_at DESC
+            "#,
+            batch_number
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(records
+            .into_iter()
+            .map(|r| ProductStock {
+                id: r.id,
+                product_id: r.product_id,
+                quantity: r.quantity,
+                unit_price: r.unit_price,
+                movement_type: match r.movement_type.as_str() {
+                    "StockIn" => StockMovementType::StockIn,
+                    "StockOut" => StockMovementType::StockOut,
+                    _ => StockMovementType::Adjustment,
+                },
+                batch_number: r.batch_number,
+                manufacture_date: r.manufacture_date,
+                expiry_date: r.expiry_date,
+                supplier_id: r.supplier_id,
+                notes: r.notes,
+                created_at: r.created_at,
             })
             .collect())
     }

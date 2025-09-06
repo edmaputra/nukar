@@ -26,4 +26,7 @@ pub trait ProductStockRepository {
     async fn find_movements(&self, product_id: &str) -> Result<Vec<ProductStock>>;
     async fn get_current_stock(&self, product_id: &str) -> Result<i32>;
     async fn find_low_stock(&self, threshold: i32) -> Result<Vec<(Product, i32)>>;
+    async fn find_expiring_stock(&self, days_ahead: i32) -> Result<Vec<ProductStock>>;
+    async fn find_expired_stock(&self) -> Result<Vec<ProductStock>>;
+    async fn find_by_batch(&self, batch_number: &str) -> Result<Vec<ProductStock>>;
 }

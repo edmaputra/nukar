@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use anyhow::Result;
 
 use crate::domain::{
-    entities::{Transaction, PaymentMethod, TransactionStatus},
+    entities::{Transaction, PaymentMethod, TransactionStatus, ProductStock, StockMovementType},
     repositories::{TransactionRepository, ProductRepository, ProductPriceRepository, ProductStockRepository},
     usecases::*,
 };
@@ -98,7 +98,7 @@ where
         self.ensure_sufficient_stock(&product_id, quantity).await?;
         let price = self.get_current_price(&product_id).await?;
 
-        transaction.add_item(product_id, quantity, price)?;
+        transaction.add_item(product_id, quantity, price).map_err(|e| anyhow::Error::msg(e))?;
         self.transaction_repository.update(transaction).await
     }
 }
@@ -115,7 +115,7 @@ where
         let mut transaction = self.transaction_repository.find_by_id(&transaction_id).await?
             .ok_or_else(|| anyhow::anyhow!("Transaction not found"))?;
 
-        transaction.remove_item(&item_id)?;
+        transaction.remove_item(&item_id).map_err(|e| anyhow::Error::msg(e))?;
         self.transaction_repository.update(transaction).await
     }
 }
@@ -136,7 +136,7 @@ where
             self.ensure_sufficient_stock(&item.product_id, quantity).await?;
         }
 
-        transaction.update_item_quantity(&item_id, quantity)?;
+        transaction.update_item_quantity(&item_id, quantity).map_err(|e| anyhow::Error::msg(e))?;
         self.transaction_repository.update(transaction).await
     }
 }
@@ -153,7 +153,7 @@ where
         let mut transaction = self.transaction_repository.find_by_id(&transaction_id).await?
             .ok_or_else(|| anyhow::anyhow!("Transaction not found"))?;
 
-        transaction.apply_discount(amount)?;
+        transaction.apply_discount(amount).map_err(|e| anyhow::Error::msg(e))?;
         self.transaction_repository.update(transaction).await
     }
 }
@@ -170,7 +170,7 @@ where
         let mut transaction = self.transaction_repository.find_by_id(&transaction_id).await?
             .ok_or_else(|| anyhow::anyhow!("Transaction not found"))?;
 
-        transaction.process_payment(payment_method, amount)?;
+        transaction.process_payment(payment_method, amount).map_err(|e| anyhow::Error::msg(e))?;
         self.transaction_repository.update(transaction).await
     }
 }
@@ -189,7 +189,7 @@ where
 
         // Create stock movement for each item
         for item in &transaction.items {
-            self.stock_repository.create(ProductStock::new(
+            self.stock_repository.create(ProductStock::new_simple(
                 item.product_id.clone(),
                 item.quantity,
                 item.price_at_time,
@@ -198,7 +198,7 @@ where
             )).await?;
         }
 
-        transaction.complete()?;
+        transaction.complete().map_err(|e| anyhow::Error::msg(e))?;
         self.transaction_repository.update(transaction).await
     }
 }
@@ -215,7 +215,7 @@ where
         let mut transaction = self.transaction_repository.find_by_id(&transaction_id).await?
             .ok_or_else(|| anyhow::anyhow!("Transaction not found"))?;
 
-        transaction.cancel()?;
+        transaction.cancel().map_err(|e| anyhow::Error::msg(e))?;
         self.transaction_repository.update(transaction).await
     }
 }

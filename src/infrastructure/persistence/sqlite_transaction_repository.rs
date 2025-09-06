@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use sqlx::SqlitePool;
+use sqlx::{SqlitePool, Row};
 use anyhow::Result;
 
 use crate::domain::{
@@ -228,8 +228,9 @@ impl TransactionRepository for SqliteTransactionRepository {
                 total_amount: t.total_amount,
                 payment_method: match t.payment_method.as_str() {
                     "Cash" => PaymentMethod::Cash,
-                    "Card" => PaymentMethod::Card,
-                    _ => PaymentMethod::Digital,
+                    "CreditCard" => PaymentMethod::CreditCard,
+                    "DebitCard" => PaymentMethod::DebitCard,
+                    _ => PaymentMethod::DigitalWallet,
                 },
                 payment_amount: t.payment_amount,
                 change_amount: t.change_amount,
@@ -241,6 +242,7 @@ impl TransactionRepository for SqliteTransactionRepository {
                     _ => TransactionStatus::Refunded,
                 },
                 cashier_id: t.cashier_id,
+                customer_id: t.customer_id,
                 notes: t.notes,
                 created_at: t.created_at,
                 updated_at: t.updated_at,
