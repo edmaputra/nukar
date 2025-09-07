@@ -20,8 +20,8 @@ pub struct CreateProductRequest {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct UpdateProductRequest {
-    pub code: Option<String>,
-    pub name: Option<String>,
+    pub code: String,
+    pub name: String,
     pub description: Option<String>,
 }
 

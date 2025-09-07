@@ -17,3 +17,11 @@ anyhow = "1.0"                                            # Error handling
 thiserror = "1.0"                                         # Error definitions
 actix-web = "4.0"                                         # Web framework
 actix-cors = "0.7"                                        # CORS support
+
+[dev-dependencies]
+actix-rt = "2.9"                                          # Async runtime for tests
+actix-test = "0.1"                                        # Testing utilities for actix-web
+tokio-test = "0.4"                                        # Testing utilities for tokio
+serde_json = "1.0"                                        # JSON handling for tests
+tempfile = "3.8"                                          # Temporary files for test databases
+futures = "0.3"                                           # Future utilities for concurrent tests

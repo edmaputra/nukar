@@ -1,75 +1,78 @@
 use actix_web::{web, HttpResponse, Result};
 use crate::presentation::api::{dto::*, ApiResult, ApiError};
 use crate::domain::entities::{Product, User, UserRole};
-use crate::database::{get_all_products, create_sqlite_pool};
+use crate::domain::usecases::GetProduct;
+use crate::database::*;
+use crate::application::services::ProductService;
+use crate::infrastructure::persistence::{
+    SqliteProductRepository, SqliteProductPriceRepository, SqliteProductStockRepository
+};
 use chrono::Utc;
 use uuid::Uuid;
+use sqlx::SqlitePool;
+use std::sync::Arc;
 
 // Product handlers
-pub async fn get_products() -> Result<HttpResponse> {
-    match create_sqlite_pool("sqlite:pos.db").await {
-        Ok(pool) => {
-            match get_all_products(&pool).await {
-                Ok(products) => {
-                    let api_products: Vec<ApiProduct> = products
-                        .into_iter()
-                        .map(|p| ApiProduct {
-                            id: p.id,
-                            code: p.code,
-                            name: p.name,
-                            description: p.description,
-                            created_at: p.created_at,
-                            updated_at: p.updated_at,
-                        })
-                        .collect();
-                    Ok(HttpResponse::Ok().json(ApiResponse::success(api_products)))
-                }
-                Err(e) => Ok(HttpResponse::InternalServerError().json(
-                    ApiResponse::<Vec<ApiProduct>>::error(format!("Database error: {}", e))
-                )),
-            }
+pub async fn get_products(
+    product_service: web::Data<Arc<ProductService<SqliteProductRepository, SqliteProductPriceRepository, SqliteProductStockRepository>>>
+) -> Result<HttpResponse> {
+    match product_service.all().await {
+        Ok(products) => {
+            let api_products: Vec<ApiProduct> = products.into_iter()
+                .map(|p| ApiProduct {
+                    id: p.id,
+                    code: p.code,
+                    name: p.name,
+                    description: p.description,
+                    created_at: p.created_at,
+                    updated_at: p.updated_at,
+                })
+                .collect();
+            Ok(HttpResponse::Ok().json(ApiResponse::success(api_products)))
         }
-        Err(e) => Ok(HttpResponse::InternalServerError().json(
-            ApiResponse::<Vec<ApiProduct>>::error(format!("Database connection error: {}", e))
-        )),
+        Err(e) => {
+            Ok(HttpResponse::InternalServerError().json(
+                ApiResponse::<Vec<ApiProduct>>::error(format!("Service error: {}", e))
+            ))
+        }
     }
 }
 
-pub async fn get_product(path: web::Path<String>) -> Result<HttpResponse> {
+pub async fn get_product(
+    path: web::Path<String>, 
+    product_service: web::Data<Arc<ProductService<SqliteProductRepository, SqliteProductPriceRepository, SqliteProductStockRepository>>>
+) -> Result<HttpResponse> {
     let product_id = path.into_inner();
     
-    match create_sqlite_pool("sqlite:pos.db").await {
-        Ok(pool) => {
-            match get_all_products(&pool).await {
-                Ok(products) => {
-                    if let Some(product) = products.into_iter().find(|p| p.id == product_id) {
-                        let api_product = ApiProduct {
-                            id: product.id,
-                            code: product.code,
-                            name: product.name,
-                            description: product.description,
-                            created_at: product.created_at,
-                            updated_at: product.updated_at,
-                        };
-                        Ok(HttpResponse::Ok().json(ApiResponse::success(api_product)))
-                    } else {
-                        Ok(HttpResponse::NotFound().json(
-                            ApiResponse::<ApiProduct>::error("Product not found".to_string())
-                        ))
-                    }
-                }
-                Err(e) => Ok(HttpResponse::InternalServerError().json(
-                    ApiResponse::<ApiProduct>::error(format!("Database error: {}", e))
-                )),
-            }
+    match product_service.by_id(product_id).await {
+        Ok(Some(product)) => {
+            let api_product = ApiProduct {
+                id: product.id,
+                code: product.code,
+                name: product.name,
+                description: product.description,
+                created_at: product.created_at,
+                updated_at: product.updated_at,
+            };
+            Ok(HttpResponse::Ok().json(ApiResponse::success(api_product)))
+        }
+        Ok(None) => {
+            Ok(HttpResponse::NotFound().json(
+                ApiResponse::<ApiProduct>::error("Product not found".to_string())
+            ))
         }
         Err(e) => Ok(HttpResponse::InternalServerError().json(
-            ApiResponse::<ApiProduct>::error(format!("Database connection error: {}", e))
+            ApiResponse::<ApiProduct>::error(format!("Service error: {}", e))
         )),
     }
 }
 
-pub async fn create_product(product_data: web::Json<CreateProductRequest>) -> Result<HttpResponse> {
+pub async fn create_product(
+    product_data: web::Json<CreateProductRequest>, 
+    pool: web::Data<SqlitePool>
+) -> Result<HttpResponse> {
+    // TODO: This should use ProductService::CreateProduct, but we need to modify the DTO
+    // to include initial_price or create a separate use case for product creation without price
     let new_product = Product {
         id: Uuid::new_v4().to_string(),
         code: product_data.code.clone(),
@@ -79,23 +82,43 @@ pub async fn create_product(product_data: web::Json<CreateProductRequest>) -> Re
         updated_at: Utc::now(),
     };
 
-    // For now, we'll just return the created product
-    // In a real implementation, you'd save it to the database
-    let api_product = ApiProduct {
-        id: new_product.id,
-        code: new_product.code,
-        name: new_product.name,
-        description: new_product.description,
-        created_at: new_product.created_at,
-        updated_at: new_product.updated_at,
-    };
+    // Validate required fields
+    if new_product.name.trim().is_empty() {
+        return Ok(HttpResponse::BadRequest().json(
+            ApiResponse::<ApiProduct>::error("Product name cannot be empty".to_string())
+        ));
+    }
 
-    Ok(HttpResponse::Created().json(ApiResponse::success(api_product)))
+    if new_product.code.trim().is_empty() {
+        return Ok(HttpResponse::BadRequest().json(
+            ApiResponse::<ApiProduct>::error("Product code cannot be empty".to_string())
+        ));
+    }
+
+    match create_product_db(&pool, &new_product).await {
+        Ok(_) => {
+            let api_product = ApiProduct {
+                id: new_product.id,
+                code: new_product.code,
+                name: new_product.name,
+                description: new_product.description,
+                created_at: new_product.created_at,
+                updated_at: new_product.updated_at,
+            };
+            Ok(HttpResponse::Created().json(ApiResponse::success(api_product)))
+        }
+        Err(e) => {
+            Ok(HttpResponse::InternalServerError().json(
+                ApiResponse::<ApiProduct>::error(format!("Database error: {}", e))
+            ))
+        }
+    }
 }
 
 pub async fn update_product(
     path: web::Path<String>,
     product_data: web::Json<UpdateProductRequest>,
+    pool: web::Data<SqlitePool>,
 ) -> Result<HttpResponse> {
     let product_id = path.into_inner();
     
@@ -103,8 +126,8 @@ pub async fn update_product(
     // In a real implementation, you'd update the database
     let updated_product = ApiProduct {
         id: product_id,
-        code: product_data.code.clone().unwrap_or_else(|| "UPDATED".to_string()),
-        name: product_data.name.clone().unwrap_or_else(|| "Updated Product".to_string()),
+        code: product_data.code.clone(),
+        name: product_data.name.clone(),
         description: product_data.description.clone(),
         created_at: Utc::now() - chrono::Duration::days(1), // Simulate existing creation time
         updated_at: Utc::now(),
@@ -113,7 +136,7 @@ pub async fn update_product(
     Ok(HttpResponse::Ok().json(ApiResponse::success(updated_product)))
 }
 
-pub async fn delete_product(path: web::Path<String>) -> Result<HttpResponse> {
+pub async fn delete_product(path: web::Path<String>, pool: web::Data<SqlitePool>) -> Result<HttpResponse> {
     let product_id = path.into_inner();
     
     // For now, we'll just simulate deletion

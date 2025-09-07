@@ -105,6 +105,19 @@ pub async fn get_all_products(pool: &SqlitePool) -> Result<Vec<Product>> {
     Ok(products)
 }
 
+pub async fn create_product_db(pool: &SqlitePool, product: &Product) -> Result<()> {
+    sqlx::query("INSERT INTO products (id, code, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(&product.id)
+        .bind(&product.code)
+        .bind(&product.name)
+        .bind(&product.description)
+        .bind(product.created_at.to_rfc3339())
+        .bind(product.updated_at.to_rfc3339())
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 async fn add_sample_products(pool: &SqlitePool) -> Result<()> {
     let now = Utc::now().to_rfc3339();
     
