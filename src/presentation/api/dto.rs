@@ -16,6 +16,7 @@ pub struct CreateProductRequest {
     pub code: String,
     pub name: String,
     pub description: Option<String>,
+    pub initial_price: f64,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

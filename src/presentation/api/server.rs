@@ -1,12 +1,7 @@
 use actix_web::{web, App, HttpServer, middleware::Logger};
 use actix_cors::Cors;
 use crate::presentation::api::v1;
-use crate::infrastructure::persistence::create_sqlite_pool;
-use crate::infrastructure::persistence::{
-    SqliteProductRepository, SqliteProductPriceRepository, SqliteProductStockRepository
-};
-use crate::application::services::ProductService;
-use std::sync::Arc;
+use crate::infrastructure::persistence::sqlite::create_sqlite_pool;
 
 pub async fn start_api_server() -> std::io::Result<()> {
     println!("🚀 Starting Nukar POS API server on http://localhost:8080");
@@ -14,14 +9,6 @@ pub async fn start_api_server() -> std::io::Result<()> {
     // Create database connection pool
     let pool = create_sqlite_pool("nukar.db").await
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
-    
-    // Create repositories
-    let product_repo = SqliteProductRepository::new(pool.clone());
-    let price_repo = SqliteProductPriceRepository::new(pool.clone());
-    let stock_repo = SqliteProductStockRepository::new(pool.clone());
-    
-    // Create services
-    let product_service = Arc::new(ProductService::new(product_repo, price_repo, stock_repo));
     
     HttpServer::new(move || {
         let cors = Cors::default()
@@ -31,12 +18,10 @@ pub async fn start_api_server() -> std::io::Result<()> {
             .max_age(3600);
 
         App::new()
-            .app_data(web::Data::from(product_service.clone()))
             .app_data(web::Data::new(pool.clone()))
             .wrap(cors)
             .wrap(Logger::default())
-            .configure(v1::configure_routes)
-            // Static index page for API documentation
+            .configure(|cfg| v1::routes::setup_clean_architecture(cfg, pool.clone()))
             .route("/", web::get().to(api_index))
     })
     .bind("127.0.0.1:8080")?

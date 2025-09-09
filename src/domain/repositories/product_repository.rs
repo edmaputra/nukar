@@ -3,7 +3,7 @@ use crate::domain::entities::{Product, ProductPrice, ProductStock};
 use anyhow::Result;
 
 #[async_trait]
-pub trait ProductRepository {
+pub trait ProductRepository: Send + Sync {
     async fn create(&self, product: Product) -> Result<Product>;
     async fn update(&self, product: Product) -> Result<Product>;
     async fn delete(&self, id: &str) -> Result<()>;
@@ -13,7 +13,7 @@ pub trait ProductRepository {
 }
 
 #[async_trait]
-pub trait ProductPriceRepository {
+pub trait ProductPriceRepository: Send + Sync {
     async fn create(&self, price: ProductPrice) -> Result<ProductPrice>;
     async fn end_current_price(&self, product_id: &str) -> Result<()>;
     async fn find_current_price(&self, product_id: &str) -> Result<Option<ProductPrice>>;
@@ -21,7 +21,7 @@ pub trait ProductPriceRepository {
 }
 
 #[async_trait]
-pub trait ProductStockRepository {
+pub trait ProductStockRepository: Send + Sync {
     async fn create(&self, stock: ProductStock) -> Result<ProductStock>;
     async fn find_movements(&self, product_id: &str) -> Result<Vec<ProductStock>>;
     async fn get_current_stock(&self, product_id: &str) -> Result<i32>;

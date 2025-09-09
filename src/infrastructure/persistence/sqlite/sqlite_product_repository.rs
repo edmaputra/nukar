@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use sqlx::SqlitePool;
 use anyhow::Result;
+use chrono::{DateTime, Utc, NaiveDateTime, TimeZone};
 
 use crate::domain::{
     entities::{Product, ProductPrice, ProductStock, StockMovementType},
@@ -78,12 +79,12 @@ impl ProductRepository for SqliteProductRepository {
         .await?;
 
         Ok(record.map(|r| Product {
-            id: r.id,
+            id: r.id.unwrap_or_default(),
             code: r.code,
             name: r.name,
             description: r.description,
-            created_at: r.created_at,
-            updated_at: r.updated_at,
+            created_at: r.created_at.parse::<DateTime<Utc>>().unwrap_or_else(|_| Utc::now()),
+            updated_at: r.updated_at.parse::<DateTime<Utc>>().unwrap_or_else(|_| Utc::now()),
         }))
     }
 
@@ -100,12 +101,12 @@ impl ProductRepository for SqliteProductRepository {
         .await?;
 
         Ok(record.map(|r| Product {
-            id: r.id,
+            id: r.id.unwrap_or_default(),
             code: r.code,
             name: r.name,
             description: r.description,
-            created_at: r.created_at,
-            updated_at: r.updated_at,
+            created_at: r.created_at.parse::<DateTime<Utc>>().unwrap_or_else(|_| Utc::now()),
+            updated_at: r.updated_at.parse::<DateTime<Utc>>().unwrap_or_else(|_| Utc::now()),
         }))
     }
 
@@ -122,12 +123,12 @@ impl ProductRepository for SqliteProductRepository {
         Ok(records
             .into_iter()
             .map(|r| Product {
-                id: r.id,
+                id: r.id.unwrap_or_default(),
                 code: r.code,
                 name: r.name,
                 description: r.description,
-                created_at: r.created_at,
-                updated_at: r.updated_at,
+                created_at: r.created_at.parse::<DateTime<Utc>>().unwrap_or_else(|_| Utc::now()),
+                updated_at: r.updated_at.parse::<DateTime<Utc>>().unwrap_or_else(|_| Utc::now()),
             })
             .collect())
     }
@@ -194,12 +195,12 @@ impl ProductPriceRepository for SqliteProductPriceRepository {
         .await?;
 
         Ok(record.map(|r| ProductPrice {
-            id: r.id,
+            id: r.id.unwrap_or_default(),
             product_id: r.product_id,
             price: r.price,
-            effective_from: r.effective_from,
-            effective_to: r.effective_to,
-            created_at: r.created_at,
+            effective_from: r.effective_from.parse::<DateTime<Utc>>().unwrap_or_else(|_| Utc::now()),
+            effective_to: r.effective_to.map(|s| s.parse::<DateTime<Utc>>().unwrap_or_else(|_| Utc::now())),
+            created_at: r.created_at.parse::<DateTime<Utc>>().unwrap_or_else(|_| Utc::now()),
         }))
     }
 
@@ -219,12 +220,12 @@ impl ProductPriceRepository for SqliteProductPriceRepository {
         Ok(records
             .into_iter()
             .map(|r| ProductPrice {
-                id: r.id,
+                id: r.id.unwrap_or_default(),
                 product_id: r.product_id,
                 price: r.price,
-                effective_from: r.effective_from,
-                effective_to: r.effective_to,
-                created_at: r.created_at,
+                effective_from: r.effective_from.parse::<DateTime<Utc>>().unwrap_or_else(|_| Utc::now()),
+                effective_to: r.effective_to.map(|s| s.parse::<DateTime<Utc>>().unwrap_or_else(|_| Utc::now())),
+                created_at: r.created_at.parse::<DateTime<Utc>>().unwrap_or_else(|_| Utc::now()),
             })
             .collect())
     }
@@ -243,6 +244,12 @@ impl SqliteProductStockRepository {
 #[async_trait]
 impl ProductStockRepository for SqliteProductStockRepository {
     async fn create(&self, stock: ProductStock) -> Result<ProductStock> {
+        let movement_type_str = match stock.movement_type {
+            StockMovementType::StockIn => "StockIn",
+            StockMovementType::StockOut => "StockOut",
+            StockMovementType::Adjustment => "Adjustment",
+        };
+        
         sqlx::query!(
             r#"
             INSERT INTO product_stocks (
@@ -256,11 +263,7 @@ impl ProductStockRepository for SqliteProductStockRepository {
             stock.product_id,
             stock.quantity,
             stock.unit_price,
-            match stock.movement_type {
-                StockMovementType::StockIn => "StockIn",
-                StockMovementType::StockOut => "StockOut",
-                StockMovementType::Adjustment => "Adjustment",
-            },
+            movement_type_str,
             stock.batch_number,
             stock.manufacture_date,
             stock.expiry_date,
