@@ -2,7 +2,6 @@ use actix_web::{web, HttpResponse, Result};
 use crate::presentation::api::{dto::*, ApiResult, ApiError};
 use crate::domain::entities::{Product, User, UserRole};
 use crate::domain::usecases::GetProduct;
-use crate::database::*;
 use crate::application::services::ProductService;
 use crate::infrastructure::persistence::{
     SqliteProductRepository, SqliteProductPriceRepository, SqliteProductStockRepository

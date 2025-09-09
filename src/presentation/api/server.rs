@@ -1,7 +1,7 @@
 use actix_web::{web, App, HttpServer, middleware::Logger};
 use actix_cors::Cors;
 use crate::presentation::api::v1;
-use crate::database::create_sqlite_pool;
+use crate::infrastructure::persistence::create_sqlite_pool;
 use crate::infrastructure::persistence::{
     SqliteProductRepository, SqliteProductPriceRepository, SqliteProductStockRepository
 };
