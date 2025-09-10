@@ -2,7 +2,6 @@ mod domain;
 mod application;
 mod infrastructure;
 mod presentation;
-mod database;
 
 use crate::presentation::api::start_api_server;
 

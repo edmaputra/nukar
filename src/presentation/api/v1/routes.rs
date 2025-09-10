@@ -13,8 +13,10 @@ fn configure_routes(cfg: &mut web::ServiceConfig) {
         web::scope("/api/v1")
             .route("/health", web::get().to(health_check))
             .route("/products", web::get().to(handlers::get_all_products))
-            .route("/products", web::post().to(handlers::create_product))
             .route("/products/{id}", web::get().to(handlers::get_product))
+            .route("/products", web::post().to(handlers::create_product))
+            .route("/products/{id}", web::put().to(handlers::update_product))
+            .route("/products/{id}", web::delete().to(handlers::delete_product))
     );
 }
 

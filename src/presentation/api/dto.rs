@@ -16,13 +16,12 @@ pub struct CreateProductRequest {
     pub code: String,
     pub name: String,
     pub description: Option<String>,
-    pub initial_price: f64,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct UpdateProductRequest {
-    pub code: String,
-    pub name: String,
+    pub code: Option<String>,
+    pub name: Option<String>,
     pub description: Option<String>,
 }
 

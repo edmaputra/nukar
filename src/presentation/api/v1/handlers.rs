@@ -1,8 +1,8 @@
-use actix_web::{web, HttpResponse, Result};
+use actix_web::{HttpResponse, Result, web};
 use std::sync::Arc;
 
+use crate::domain::usecases::{CreateProduct, UpdateProduct, DeleteProduct};
 use crate::presentation::api::{dto::*, error::ApiError};
-use crate::domain::usecases::CreateProduct;
 
 pub async fn get_all_products(
     get_product_use_case: web::Data<Arc<dyn crate::domain::usecases::GetProduct>>,
@@ -31,7 +31,7 @@ pub async fn get_product(
     get_product_use_case: web::Data<Arc<dyn crate::domain::usecases::GetProduct>>,
 ) -> Result<HttpResponse, ApiError> {
     let product_id = path.into_inner();
-    
+
     match get_product_use_case.by_id(product_id).await {
         Ok(Some(product)) => {
             let api_product = ApiProduct {
@@ -53,11 +53,14 @@ pub async fn create_product(
     product_data: web::Json<CreateProductRequest>,
     create_product_use_case: web::Data<Arc<dyn CreateProduct>>,
 ) -> Result<HttpResponse, ApiError> {
-    match create_product_use_case.execute(
-        product_data.code.clone(),
-        product_data.name.clone(),
-        product_data.description.clone()
-    ).await {
+    match create_product_use_case
+        .execute(
+            product_data.code.clone(),
+            product_data.name.clone(),
+            product_data.description.clone(),
+        )
+        .await
+    {
         Ok(created_product) => {
             let api_product = ApiProduct {
                 id: created_product.id,
@@ -70,5 +73,50 @@ pub async fn create_product(
             Ok(HttpResponse::Created().json(ApiResponse::success(api_product)))
         }
         Err(e) => Err(ApiError::BadRequest(e.to_string())),
+    }
+}
+
+pub async fn update_product(
+    path: web::Path<String>,
+    product_data: web::Json<UpdateProductRequest>,
+    update_product_use_case: web::Data<Arc<dyn UpdateProduct>>,
+) -> Result<HttpResponse, ApiError> {
+    let id = path.into_inner();
+
+    match update_product_use_case
+        .execute(
+            id,
+            product_data.code.clone(),
+            product_data.name.clone(),
+            product_data.description.clone(),
+        )
+        .await
+    {
+        Ok(updated_product) => {
+            let product_response_dto = ApiProduct {
+                id: updated_product.id,
+                code: updated_product.code,
+                name: updated_product.name,
+                description: updated_product.description,
+                created_at: updated_product.created_at,
+                updated_at: updated_product.updated_at,
+            };
+            Ok(HttpResponse::Ok().json(ApiResponse::success(product_response_dto)))
+        }
+        Err(e) => Err(ApiError::BadRequest(e.to_string())),
+    }
+}
+
+pub async fn delete_product(
+    path: web::Path<String>,
+    delete_product_use_case: web::Data<Arc<dyn DeleteProduct>>,
+) -> Result<HttpResponse, ApiError> {
+    let product_id = path.into_inner();
+
+    match delete_product_use_case.execute(product_id).await {
+        Ok(_) => {
+            Ok(HttpResponse::Ok().json(ApiResponse::success("Product deleted".to_string())))
+        }
+        Err(e) => Err(ApiError::InternalError(e.to_string())),
     }
 }

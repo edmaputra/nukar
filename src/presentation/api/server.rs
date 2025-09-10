@@ -1,10 +1,10 @@
 use actix_web::{web, App, HttpServer, middleware::Logger};
 use actix_cors::Cors;
-use crate::presentation::api::v1;
+use crate::presentation::api::v1::routes::setup_clean_architecture;
 use crate::infrastructure::persistence::sqlite::create_sqlite_pool;
 
 pub async fn start_api_server() -> std::io::Result<()> {
-    println!("🚀 Starting Nukar POS API server on http://localhost:8080");
+    println!("Starting Nukar POS API server on http://localhost:8080");
     
     // Create database connection pool
     let pool = create_sqlite_pool("nukar.db").await
@@ -18,10 +18,9 @@ pub async fn start_api_server() -> std::io::Result<()> {
             .max_age(3600);
 
         App::new()
-            .app_data(web::Data::new(pool.clone()))
             .wrap(cors)
             .wrap(Logger::default())
-            .configure(|cfg| v1::routes::setup_clean_architecture(cfg, pool.clone()))
+            .configure(|cfg| setup_clean_architecture(cfg, pool.clone()))
             .route("/", web::get().to(api_index))
     })
     .bind("127.0.0.1:8080")?

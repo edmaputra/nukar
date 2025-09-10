@@ -3,7 +3,7 @@ use sqlx::SqlitePool;
 
 // Domain layer imports
 use crate::domain::{
-    repositories::{ProductRepository, ProductPriceRepository, ProductStockRepository},
+    repositories::{ProductRepository},
     usecases::{
         CreateProduct, GetProduct, UpdateProduct, DeleteProduct,
         UpdateProductPrice, GetProductPrice,
@@ -11,13 +11,9 @@ use crate::domain::{
     },
 };
 
-use crate::application::services::{
-    ProductService, ProductManagementService, ProductPricingService, ProductInventoryService
-};
+use crate::application::services::ProductManagementService;
 
-use crate::infrastructure::persistence::sqlite::{
-    SqliteProductRepository, SqliteProductPriceRepository, SqliteProductStockRepository
-};
+use crate::infrastructure::persistence::sqlite::SqliteProductRepository;
 
 pub struct DependencyContainer {
     // Product management (CRUD operations)
