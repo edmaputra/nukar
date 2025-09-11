@@ -1,14 +1,12 @@
 use sqlx::SqlitePool;
 use tempfile::NamedTempFile;
 
-use nukar::infrastructure::persistence::sqlite::create_sqlite_pool;
-
 /// Helper function to create a test database using migrations
 pub async fn create_test_db() -> (SqlitePool, NamedTempFile) {
     let temp_file = NamedTempFile::new().expect("Failed to create temp file");
     let db_url = format!("sqlite:{}", temp_file.path().to_str().unwrap());
     
-    let pool = create_sqlite_pool(&db_url)
+    let pool = nukar::infrastructure::persistence::sqlite::create_sqlite_pool(&db_url)
         .await
         .expect("Failed to create test database");
     
