@@ -1,0 +1,5 @@
+{
+  "success": false,
+  "data": null,
+  "message": "Validation error: Product code cannot be empty"
+}

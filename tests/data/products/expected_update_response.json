@@ -1,0 +1,9 @@
+{
+  "success": true,
+  "data": {
+    "code": "PROD001",
+    "name": "Updated Product Name", 
+    "description": "Updated description for the product"
+  },
+  "message": null
+}

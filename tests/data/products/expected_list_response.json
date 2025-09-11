@@ -1,0 +1,21 @@
+{
+  "success": true,
+  "data": [
+    {
+      "code": "BULK001",
+      "name": "Bulk Product 1",
+      "description": "First bulk product"
+    },
+    {
+      "code": "BULK002",
+      "name": "Bulk Product 2", 
+      "description": "Second bulk product"
+    },
+    {
+      "code": "BULK003",
+      "name": "Bulk Product 3",
+      "description": "Third bulk product"
+    }
+  ],
+  "message": null
+}

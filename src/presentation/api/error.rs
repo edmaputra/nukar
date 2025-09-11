@@ -1,5 +1,4 @@
 use actix_web::{HttpResponse, ResponseError};
-use serde_json::json;
 use std::fmt;
 
 #[derive(Debug)]
@@ -25,28 +24,24 @@ impl ResponseError for ApiError {
     fn error_response(&self) -> HttpResponse {
         match self {
             ApiError::InternalError(msg) => {
-                HttpResponse::InternalServerError().json(json!({
-                    "error": "internal_server_error",
-                    "message": msg
-                }))
+                HttpResponse::InternalServerError().json(
+                    crate::presentation::api::dto::ApiResponse::<()>::error(msg.clone())
+                )
             }
             ApiError::BadRequest(msg) => {
-                HttpResponse::BadRequest().json(json!({
-                    "error": "bad_request",
-                    "message": msg
-                }))
+                HttpResponse::BadRequest().json(
+                    crate::presentation::api::dto::ApiResponse::<()>::error(msg.clone())
+                )
             }
             ApiError::NotFound(msg) => {
-                HttpResponse::NotFound().json(json!({
-                    "error": "not_found",
-                    "message": msg
-                }))
+                HttpResponse::NotFound().json(
+                    crate::presentation::api::dto::ApiResponse::<()>::error(msg.clone())
+                )
             }
             ApiError::ValidationError(msg) => {
-                HttpResponse::UnprocessableEntity().json(json!({
-                    "error": "validation_error",
-                    "message": msg
-                }))
+                HttpResponse::UnprocessableEntity().json(
+                    crate::presentation::api::dto::ApiResponse::<()>::error(msg.clone())
+                )
             }
         }
     }
