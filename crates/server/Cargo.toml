@@ -1,0 +1,13 @@
+[package]
+name = "nukar-server"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+nukar-api = { path = "../api" }
+nukar-infrastructure = { path = "../infrastructure" }
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+
+# Composition root: wires infrastructure adapters to the API presentation layer.
+# This is the only crate that depends on both `api` and `infrastructure`.

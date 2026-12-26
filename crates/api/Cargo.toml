@@ -6,6 +6,7 @@ edition = "2021"
 [dependencies]
 nukar-domain = { path = "../domain" }
 nukar-application = { path = "../application" }
+axum = "0.8"
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
 
