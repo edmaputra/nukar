@@ -9,4 +9,7 @@ nukar-common = { path = "../common" }
 sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "postgres", "migrate", "uuid"] }
 uuid = { version = "1", features = ["v4"] }
 
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
 # External adapters and implementations: Postgres + SQLx (RLS repos), auth port.
