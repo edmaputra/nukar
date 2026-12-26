@@ -1,6 +1,6 @@
 # ☁️ Cloud POS — Features & Roadmap
 
-> A cloud-based, multi-tenant Point-of-Sale application where one person/organization can manage multiple stores from a single account.
+> A cloud-based Point-of-Sale application where an **Organization** (see [`GLOSSARY.md`](GLOSSARY.md)) manages multiple stores. Decisions settled by grilling live in [`docs/adr/`](docs/adr/); this roadmap remains the vision backlog beyond them.
 
 ---
 
@@ -9,7 +9,7 @@
 | Principle | Description |
 |---|---|
 | **Cloud-First** | Fully hosted SaaS — no on-premise installation required |
-| **Multi-Tenant** | Shared infrastructure with strict data isolation per organization |
+| **Organization Isolation** | Shared infrastructure with strict data isolation per Organization (PostgreSQL RLS; ADR 0003) |
 | **Multi-Store** | One org account can create and manage N stores independently |
 | **Offline-Resilient** | Cashier terminals continue working during internet outages and sync when back online |
 | **Mobile-Ready** | Responsive web + native mobile companion for owners on the go |
@@ -21,7 +21,8 @@
 
 | Role | Access |
 |---|---|
-| **Owner / Super Admin** | Full access across all stores, billing, subscription |
+| **Owner** | Full access within their own Organization: all its stores, settings, users, billing, subscription |
+| **Platform Operator** | Operates the platform for all Organizations (the SaaS provider). Platform permissions only, no Organization/Store scope — no routine access to any Organization's sales data (ADR 0004) |
 | **Store Manager** | Full access scoped to assigned store(s) |
 | **Cashier / Staff** | POS terminal, basic product lookup, refund (if permitted) |
 | **Inventory Staff** | Stock management, purchase orders, receiving |
@@ -160,16 +161,16 @@
 
 | Layer | Technology | Rationale / Details |
 |---|---|---|
-| **Frontend (POS Terminal)** | React / Next.js (PWA) | Offline support, barcode & thermal receipt printer integration |
-| **Frontend (Admin Dashboard)** | React / Next.js | Centralized multi-store management portal |
+| **Frontend (POS Terminal)** | React + Vite (PWA) | Offline support (Phase 4), barcode scanning; thermal ESC/POS driver deferred to a post-MVP prototype |
+| **Frontend (Admin Dashboard)** | React + Vite (SPA) | Centralized multi-store management portal |
 | **Mobile App** | **React Native** (Expo) | Owner companion app for live dashboards, push alerts, and store overview |
 | **Backend API** | **Rust** (Axum + Tokio + SQLx) | Zero-GC latency, memory safety, minimal CPU/RAM footprint |
-| **Database** | PostgreSQL | Multi-tenant isolation with Row-Level Security (RLS) |
+| **Database** | PostgreSQL | Organization isolation with Row-Level Security (RLS) (ADR 0003) |
 | **Cache & Locks** | **Valkey** | Open-source Redis drop-in fork; session cache, cart state, inventory locks |
 | **Search** | Meilisearch / Elasticsearch | Fast fuzzy product & customer lookup |
 | **Queue / Events** | **RabbitMQ** | Transactional task queues, DLQ, async receipt & webhook dispatch |
 | **Storage** | S3-compatible (MinIO / S3) | Product images, receipts, report exports |
-| **Auth** | Custom JWT + OAuth2 / Keycloak | Multi-tenant RBAC & store-level permissions |
+| **Auth** | Rust port of ed-iam behaviour: JWT effective-access claims, Memberships & Store scopes (ADR 0004; no Java runtime, no Keycloak) | Organization RBAC & store-level permissions; local credentials in MVP, OIDC deferred |
 | **Payments** | Stripe / Midtrans / Xendit SDK | Cards, QRIS, e-wallets, bank transfers |
 | **Infra** | Kubernetes | Local cluster (dev/CI) & cloud deployment |
 | **CI/CD** | **Woodpecker CI** | All-in-one CI/CD in local K8s cluster with PVC build caching for fast Rust compilation |
@@ -187,7 +188,7 @@
 - [x] Finalize tech stack & architecture design (see [docs/code-architecture.md](docs/code-architecture.md))
 - [x] Define monorepo layout & code architecture
 - [ ] Set up monorepo / project structure scaffolding
-- [ ] Database schema design (multi-tenant with RLS)
+- [ ] Database schema design (Organization isolation with RLS — ADR 0003)
 - [ ] Authentication & authorization service
 - [ ] CI/CD pipeline
 - [ ] Dev / staging / production environments
@@ -201,7 +202,7 @@
 - [ ] Basic inventory (stock tracking, adjustments)
 - [ ] **POS checkout screen** (the heart of the app)
 - [ ] Cash payment
-- [ ] Receipt printing (thermal) & digital receipt
+- [ ] On-screen receipt + browser print/PDF (thermal ESC/POS driver deferred to a post-MVP prototype)
 - [ ] Shift management (open/close, cash reconciliation)
 - [ ] Basic sales reports (daily summary, product breakdown)
 - [ ] User management (owner, cashier roles)
@@ -285,16 +286,16 @@
 ## 7. Open Questions & Decisions Needed
 
 > [!IMPORTANT]
-> These items need your input before we begin Phase 0.
+> ✅ items were settled during grilling (see `GLOSSARY.md` and `docs/adr/`); the still-open items (pricing model, hosting region) do not block Phase 0 or the closed MVP beta.
 
-1. **Target Market** — Are we focusing on a specific vertical first (F&B / retail / services), or building general-purpose from day one?
-2. **Geography** — Indonesia-first, or multi-country from the start? (Affects payment gateways, tax rules, language)
-3. **Pricing Model** — Freemium with limits? Per-store monthly fee? Transaction-based fee? Hybrid?
-4. **Tech Stack Preference** — Do you have a preference for backend language (Go / Node / Rust)? Frontend framework?
-5. **Team Size** — How many developers will work on this? (Affects timeline estimates)
-6. **Offline Requirement** — Is offline POS a must-have for MVP, or can it wait until Phase 4?
-7. **Hosting Region** — Specific cloud provider or region preference? (GCP Jakarta, AWS Singapore, etc.)
-8. **Existing Assets** — Any existing codebase, designs, or brand guidelines to incorporate?
+1. **Target Market** — ✅ Settled: horizontal (retail + F&B capable), Indonesia-first; an Indonesian café-with-retail-shelf is the primary design scenario.
+2. **Geography** — ✅ Settled: Indonesia-first (IDR, PPN, QRIS/gateways, Bahasa Indonesia + English). Multi-country deferred.
+3. **Pricing Model** — Still open (freemium / per-store / transaction-based?). Not needed for the closed MVP beta; revisit before public launch.
+4. **Tech Stack Preference** — ✅ Settled: Rust (Axum/SQLx) modular monolith, PostgreSQL, React + Vite web, React Native/Expo mobile (ADR 0001, 0002). Authorization follows ed-iam behaviour ported to Rust — no Java runtime (ADR 0004).
+5. **Team Size** — ✅ Settled: solo developer. Roadmap phases are a vision backlog, not a timeline commitment; infrastructure is adopted by trigger (ADR 0005).
+6. **Offline Requirement** — ✅ Settled: MVP is online-first. Orders carry client-generated UUIDs + idempotency keys from day one; IndexedDB sync queue arrives in Phase 4.
+7. **Hosting Region** — Still open. First milestone runs on a single self-hosted host via docker-compose (ADR 0005); cloud/region choice deferred until deployment triggers fire.
+8. **Existing Assets** — ✅ Settled: no existing codebase or designs. `ed-iam` is a behaviour reference for authorization (ADR 0004), not a runtime dependency.
 
 ---
 

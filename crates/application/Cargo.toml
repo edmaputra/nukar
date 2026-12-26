@@ -1,0 +1,12 @@
+[package]
+name = "nukar-application"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+nukar-domain = { path = "../domain" }
+async-trait = "0.1"
+uuid = { version = "1", features = ["v4"] }
+
+# Application use cases, DTOs & port definitions.
+# Ports / Traits for DB repos, authorization, cache, clock.

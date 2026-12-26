@@ -1,0 +1,3 @@
+# Infrastructure is adopted by trigger, not on day one
+
+The target stack (Postgres, Valkey, RabbitMQ, Kubernetes, Woodpecker CI, Meilisearch, OpenObserve) is sequenced by concrete need rather than built upfront: the first milestone runs on a single host with docker-compose and Postgres only; Valkey arrives with the first cache/lock need, RabbitMQ with the first async job, Kubernetes/Woodpecker when single-host deployment hurts. This deviates from the architecture doc's original local-K8s-cluster workflow because the project is built by one developer, and every premature platform component is install/upgrade/debug surface that produces no merchant value before the first checkout works.

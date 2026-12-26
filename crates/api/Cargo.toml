@@ -1,0 +1,16 @@
+[package]
+name = "nukar-api"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+nukar-domain = { path = "../domain" }
+nukar-application = { path = "../application" }
+nukar-infrastructure = { path = "../infrastructure" }
+nukar-common = { path = "../common" }
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+
+# HTTP Presentation Layer (Axum server): routes, handlers, middleware.
+# Organization-context middleware sets SET LOCAL app.current_organization_id.

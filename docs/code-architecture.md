@@ -1,6 +1,6 @@
 # 🏛️ Cloud POS — Code Architecture & Repository Structure
 
-> High-level engineering guidelines, repository strategy, directory layout, and architectural patterns for the Cloud POS multi-tenant platform.
+> High-level engineering guidelines, repository strategy, directory layout, and architectural patterns for the Cloud POS platform, where an Organization operates multiple Stores. Domain language follows [`GLOSSARY.md`](../GLOSSARY.md); hard-to-reverse choices are recorded in [`docs/adr/`](adr/).
 
 ---
 
@@ -36,7 +36,7 @@ The backend is built as a **Modular Monolith** using **Cargo Workspaces**. It fo
 ┌─────────────────────────────────────────────────────────────────────────────────┐
 │ crates/api (Presentation Layer)                                                 │
 │ • Axum handlers & routing      • Request DTOs & Validation                      │
-│ • Tenant extraction middleware • OpenAPI (utoipa) specs                         │
+│ • Organization context middleware • OpenAPI (utoipa) specs                 │
 └────────────────────────────────────┬────────────────────────────────────────────┘
                                      │ Calls Use Cases
                                      ▼
@@ -58,7 +58,7 @@ The backend is built as a **Modular Monolith** using **Cargo Workspaces**. It fo
 
 ### Core Architecture Rules:
 1. **Dependency Rule**: Dependencies point inward. `domain` has **zero** dependencies on databases, web frameworks, or queues.
-2. **Multi-Tenancy Isolation**: Every database interaction sets the PostgreSQL session tenant context (`SET LOCAL app.current_tenant_id = $1`) to enforce Row-Level Security (RLS) automatically at the DB engine level.
+2. **Organization Isolation**: Every database interaction sets the PostgreSQL session organization context (`SET LOCAL app.current_organization_id = $1`) to enforce Row-Level Security (RLS) automatically at the DB engine level (see [ADR 0003](adr/0003-postgres-rls-organization-isolation.md)).
 3. **Pluggable Adapters**: Interfaces (Rust `traits`) are defined in `crates/application` or `crates/domain`, and implemented in `crates/infrastructure`.
 
 ---
@@ -71,17 +71,17 @@ The repository organizes backend crates, frontend applications, shared packages,
 nukar/
 ├── .woodpecker/                         # Woodpecker CI/CD pipeline definitions
 │   ├── backend.yaml                     # Runs on crates/** changes (Rust test + build)
-│   ├── frontend.yaml                    # Runs on apps/** changes (Next.js build)
+│   ├── frontend.yaml                    # Runs on apps/** changes (Vite build)
 │   └── deploy.yaml                      # K8s deploy step (Helm upgrade)
 ├── apps/                                # Client Applications (pnpm workspace)
-│   ├── pos-terminal/                    # Cashier POS Web/PWA (React + Vite/Next.js)
+│   ├── pos-terminal/                    # Cashier POS Web/PWA (React + Vite)
 │   │   ├── src/
 │   │   │   ├── features/                # Cashier UI (checkout, barcode scan, cart)
 │   │   │   └── lib/
 │   │   │       ├── offline/             # IndexedDB write-ahead queue & sync
 │   │   │       └── printer/             # ESC/POS thermal printer driver (USB/LAN/BT)
 │   │   └── package.json
-│   ├── admin-dashboard/                 # Store Manager & Owner Portal (React + Next.js)
+│   ├── admin-dashboard/                 # Store Manager & Owner Portal (React + Vite)
 │   │   ├── src/features/                # (inventory, catalog, reports, stores, staff)
 │   │   └── package.json
 │   └── mobile/                          # Store Owner Mobile App (React Native / Expo)
@@ -112,10 +112,10 @@ nukar/
 │   │   ├── src/
 │   │   │   ├── routes/                  # Endpoint routing
 │   │   │   ├── handlers/                # HTTP request handling & status codes
-│   │   │   ├── middleware/              # Auth, Tenant Context, Rate Limiting
+│   │   │   ├── middleware/              # Auth, Organization Context, Rate Limiting
 │   │   │   └── main.rs                  # Server entrypoint
 │   │   └── Cargo.toml
-│   └── common/                          # Shared types, error handling, tenant models
+│   └── common/                          # Shared types, error handling, organization models
 │       └── Cargo.toml
 ├── packages/                            # Shared Libraries (Consumed by Web & Mobile)
 │   ├── api-client/                      # Auto-generated typed API client (from Rust OpenAPI)
@@ -148,17 +148,18 @@ nukar/
 * **Woodpecker Build Cache**: Mount a Kubernetes PersistentVolumeClaim (PVC) into Woodpecker build pods targeting `/root/.cargo` and `/app/target`. This cuts Rust CI build times from ~10 minutes down to ~30 seconds.
 * **Database Queries**: Use `sqlx::query!` for compile-time verified SQL queries against a live or offline schema (`sqlx-data.json`).
 
-### 4.3 Multi-Tenant Isolation Pattern (PostgreSQL RLS)
+### 4.3 Organization Isolation Pattern (PostgreSQL RLS)
 * Never rely solely on application-level `WHERE organization_id = ...` filters.
 * All tables include `organization_id UUID NOT NULL`.
-* Axum tenant middleware extracts `organization_id` from the validated JWT claims.
+* Axum organization-context middleware extracts `organization_id` from the validated JWT claims. Claims carry the effective-access snapshot (permissions, accessible scopes, active Organization) resolved server-side at login/refresh/switch from the User's Memberships — never a client-sent Organization id (see [ADR 0004](adr/0004-ed-iam-behaviour-port-in-rust.md)).
 * Each database connection in the transaction runs:
   ```sql
-  SET LOCAL app.current_tenant_id = '123e4567-e89b-12d3-a456-426614174000';
+  SET LOCAL app.current_organization_id = '123e4567-e89b-12d3-a456-426614174000';
   ```
-* PostgreSQL Row-Level Security automatically blocks cross-tenant data leaks even in the event of an application logic bug.
+* PostgreSQL Row-Level Security automatically blocks cross-Organization data leaks even in the event of an application logic bug.
 
 ### 4.4 Offline-Resilient Cashier Architecture (PWA)
+* **Timing**: this is the target design (roadmap Phase 4). MVP checkout is online-first, but every Order carries a client-generated UUID and idempotency key from day one, so offline sync later is additive rather than a re-architecture.
 * The `pos-terminal` app utilizes **IndexedDB** as an offline write-ahead log.
 * When online: Orders post directly to the Rust backend API.
 * When offline: Orders save to IndexedDB with a local UUID, print receipts immediately, and enter a retry queue.
@@ -167,6 +168,8 @@ nukar/
 ---
 
 ## 5. Development Workflow (Local Cluster)
+
+> **Sequencing** ([ADR 0005](adr/0005-trigger-sequenced-infrastructure.md)): the workflow below is the target once infrastructure triggers fire. The first milestone runs on a single host with `docker-compose.dev.yml` (Postgres only); Valkey, RabbitMQ, Kubernetes/Woodpecker, and OpenObserve are adopted when a concrete need appears, not before.
 
 ```
 [ Developer Branch ]

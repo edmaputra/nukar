@@ -1,0 +1,3 @@
+# Organization isolation enforced by PostgreSQL RLS
+
+Every table carries `organization_id`, access is scoped through memberships and store scopes, and each transaction sets `SET LOCAL app.current_organization_id` so PostgreSQL Row-Level Security enforces isolation at the database engine. Application-level `WHERE organization_id = ...` filters alone were rejected: a single missed filter in a query would leak one Organization's sales data to another, whereas RLS makes cross-Organization reads physically impossible even when application code is wrong. Isolation is built from the first migration, before any multi-store UX exists, because retrofitting it onto live sales data means auditing every query ever written.

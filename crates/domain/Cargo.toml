@@ -1,0 +1,10 @@
+[package]
+name = "nukar-domain"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+uuid = { version = "1", features = ["v4"] }
+
+# Pure business logic: zero external framework dependencies (ADR 0002).
+# Dependencies point inward; this crate knows nothing of databases, web, or queues.
