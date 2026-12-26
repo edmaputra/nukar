@@ -11,6 +11,8 @@ pub enum Scope {
     Organization { organization_id: Uuid },
     /// A Store scope beneath an Organization — Cashier access to one Store.
     Store { organization_id: Uuid, store_id: Uuid },
+    /// No Organization or Store scope — Platform Operator only.
+    Platform,
 }
 
 impl Scope {
@@ -25,10 +27,11 @@ impl Scope {
         }
     }
 
-    pub fn organization_id(&self) -> Uuid {
+    pub fn organization_id(&self) -> Option<Uuid> {
         match self {
-            Self::Organization { organization_id } => *organization_id,
-            Self::Store { organization_id, .. } => *organization_id,
+            Self::Organization { organization_id } => Some(*organization_id),
+            Self::Store { organization_id, .. } => Some(*organization_id),
+            Self::Platform => None,
         }
     }
 }

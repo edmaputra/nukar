@@ -17,20 +17,40 @@ async fn cross_organization_read_is_fail_closed() {
     let org_a_id = Uuid::new_v4();
     let org_b_id = Uuid::new_v4();
 
-    // Insert two organizations directly (bypassing RLS for setup as the table owner).
+    // Insert each organization with its own RLS context set (FORCE RLS means
+    // even the table owner is subject to isolation).
+    sqlx::query("SET app.current_organization_id = $1")
+        .bind(org_a_id.to_string())
+        .execute(&pool)
+        .await
+        .expect("set org A context");
     sqlx::query(
-        r#"INSERT INTO organizations (id, name, currency, timezone, is_active)
-           VALUES ($1, 'Org A', 'IDR', 'Asia/Jakarta', TRUE),
-                  ($2, 'Org B', 'IDR', 'Asia/Jakarta', TRUE)"#,
+        "INSERT INTO organizations (id, organization_id, name, currency, timezone, is_active)
+         VALUES ($1, $2, 'Org A', 'IDR', 'Asia/Jakarta', TRUE)",
     )
     .bind(org_a_id)
+    .bind(org_a_id)
+    .execute(&pool)
+    .await
+    .expect("insert org A");
+
+    sqlx::query("SET app.current_organization_id = $1")
+        .bind(org_b_id.to_string())
+        .execute(&pool)
+        .await
+        .expect("set org B context");
+    sqlx::query(
+        "INSERT INTO organizations (id, organization_id, name, currency, timezone, is_active)
+         VALUES ($1, $2, 'Org B', 'IDR', 'Asia/Jakarta', TRUE)",
+    )
+    .bind(org_b_id)
     .bind(org_b_id)
     .execute(&pool)
     .await
-    .expect("insert organizations");
+    .expect("insert org B");
 
     // Session A: set RLS context to Org A.
-    sqlx::query("SET LOCAL app.current_organization_id = $1")
+    sqlx::query("SET app.current_organization_id = $1")
         .bind(org_a_id.to_string())
         .execute(&pool)
         .await
@@ -49,7 +69,7 @@ async fn cross_organization_read_is_fail_closed() {
     assert_eq!(row_a.unwrap().0, org_a_id);
 
     // Session B: set RLS context to Org B.
-    sqlx::query("SET LOCAL app.current_organization_id = $1")
+    sqlx::query("SET app.current_organization_id = $1")
         .bind(org_b_id.to_string())
         .execute(&pool)
         .await
