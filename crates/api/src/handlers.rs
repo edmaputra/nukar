@@ -1,11 +1,12 @@
+use std::sync::Arc;
+
 use axum::extract::{Extension, State};
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use nukar_application::auth::{self, AuthSession, LoginCommand};
-use nukar_application::ports::EffectiveAccess;
-use nukar_domain::scope::Scope;
+use nukar_application::ports::{EffectiveAccess, ScopeSnapshot, ScopedContext};
 
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -34,12 +35,6 @@ pub struct MembershipDto {
 }
 
 #[derive(Debug, Serialize)]
-pub struct ScopeDto {
-    pub organization_id: Uuid,
-    pub store_id: Option<Uuid>,
-}
-
-#[derive(Debug, Serialize)]
 pub struct AuthResponseDto {
     pub access_token: String,
     pub token_type: &'static str,
@@ -63,7 +58,7 @@ pub struct MeResponse {
     pub email: String,
     pub active_organization_id: Option<Uuid>,
     pub permissions: Vec<String>,
-    pub scopes: Vec<ScopeDto>,
+    pub scopes: Vec<ScopeSnapshot>,
     pub organization: Option<OrganizationDto>,
 }
 
@@ -101,30 +96,30 @@ pub async fn switch_organization(
 }
 
 pub async fn me(
-    State(state): State<AppState>,
     Extension(access): Extension<EffectiveAccess>,
+    Extension(context): Extension<Arc<dyn ScopedContext>>,
 ) -> Result<Json<MeResponse>, ApiError> {
-    let organization = match access.active_organization_id {
-        Some(organization_id) => state
-            .organizations
-            .find_by_id(organization_id)
-            .await?
-            .map(|organization| OrganizationDto {
-                id: organization.id,
-                name: organization.name,
-                currency: organization.currency,
-                timezone: organization.timezone,
-                is_active: organization.is_active,
-            }),
-        None => None,
-    };
+    let organization = context
+        .current_organization()
+        .await?
+        .map(|organization| OrganizationDto {
+            id: organization.id,
+            name: organization.name,
+            currency: organization.currency,
+            timezone: organization.timezone,
+            is_active: organization.is_active,
+        });
 
     Ok(Json(MeResponse {
         user_id: access.user_id,
         email: access.email.clone(),
         active_organization_id: access.active_organization_id,
         permissions: access.permissions.clone(),
-        scopes: scope_dtos(&access),
+        scopes: access
+            .accessible_scopes
+            .iter()
+            .map(ScopeSnapshot::from)
+            .collect(),
         organization,
     }))
 }
@@ -144,28 +139,4 @@ fn auth_response(session: AuthSession) -> AuthResponseDto {
             })
             .collect(),
     }
-}
-
-fn scope_dtos(access: &EffectiveAccess) -> Vec<ScopeDto> {
-    access
-        .accessible_scopes
-        .iter()
-        .map(|scope| match scope {
-            Scope::Organization { organization_id } => ScopeDto {
-                organization_id: *organization_id,
-                store_id: None,
-            },
-            Scope::Store {
-                organization_id,
-                store_id,
-            } => ScopeDto {
-                organization_id: *organization_id,
-                store_id: Some(*store_id),
-            },
-            Scope::Platform => ScopeDto {
-                organization_id: Uuid::nil(),
-                store_id: None,
-            },
-        })
-        .collect()
 }

@@ -4,7 +4,9 @@ use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use nukar_application::ports::{EffectiveAccess, PasswordHasher, TokenService};
+use nukar_application::ports::{
+    EffectiveAccess, PasswordHasher, ScopeSnapshot, TokenService,
+};
 use nukar_common::AppError;
 use nukar_domain::scope::Scope;
 
@@ -23,18 +25,12 @@ pub fn hash_password(password: &str, cost: u32) -> String {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct ScopeClaim {
-    organization_id: Uuid,
-    store_id: Option<Uuid>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 struct Claims {
     sub: Uuid,
     email: String,
     active_organization_id: Option<Uuid>,
     permissions: Vec<String>,
-    scopes: Vec<ScopeClaim>,
+    scopes: Vec<ScopeSnapshot>,
     iat: usize,
     exp: usize,
 }
@@ -65,20 +61,7 @@ impl TokenService for JwtTokenService {
             scopes: access
                 .accessible_scopes
                 .iter()
-                .filter_map(|scope| match scope {
-                    Scope::Organization { organization_id } => Some(ScopeClaim {
-                        organization_id: *organization_id,
-                        store_id: None,
-                    }),
-                    Scope::Store {
-                        organization_id,
-                        store_id,
-                    } => Some(ScopeClaim {
-                        organization_id: *organization_id,
-                        store_id: Some(*store_id),
-                    }),
-                    Scope::Platform => None,
-                })
+                .map(ScopeSnapshot::from)
                 .collect(),
             iat: now,
             exp: now.saturating_add(self.ttl_seconds as usize),
@@ -104,11 +87,9 @@ impl TokenService for JwtTokenService {
         let accessible_scopes = claims
             .scopes
             .into_iter()
-            .map(|scope| match scope.store_id {
-                Some(store_id) => Scope::store(scope.organization_id, store_id),
-                None => Scope::organization(scope.organization_id),
-            })
-            .collect();
+            .map(Scope::try_from)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| AppError::Unauthorized("invalid scope claim".into()))?;
 
         Ok(EffectiveAccess {
             user_id: claims.sub,

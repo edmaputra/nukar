@@ -57,28 +57,49 @@ pub async fn login(
         .await?;
 
     let active_membership = match command.organization_id {
-        Some(organization_id) => Some(
-            memberships
+        Some(organization_id) => {
+            let membership = memberships
                 .iter()
                 .find(|membership| membership.organization_id == organization_id)
                 .cloned()
                 .ok_or_else(|| {
                     AppError::Forbidden("not a member of the requested organization".into())
-                })?,
-        ),
-        None => memberships.first().cloned(),
+                })?;
+            ensure_organization_active(identity, organization_id).await?;
+            Some(membership)
+        }
+        None => {
+            let mut selected = None;
+            for membership in &memberships {
+                if identity
+                    .is_organization_active(membership.organization_id)
+                    .await?
+                {
+                    selected = Some(membership.clone());
+                    break;
+                }
+            }
+            selected
+        }
     };
 
-    let access =
-        resolve_effective_access(identity, &credentials.user, active_membership.as_ref()).await?;
-    let token = tokens.issue(&access)?;
+    if active_membership.is_none()
+        && !credentials.user.is_platform_operator
+        && !memberships.is_empty()
+    {
+        return Err(AppError::Forbidden(
+            "organization is suspended".into(),
+        ));
+    }
 
-    Ok(AuthSession {
-        access,
-        token,
-        expires_in: tokens.ttl_seconds(),
-        organizations: summarize_memberships(&memberships),
-    })
+    issue_session(
+        identity,
+        tokens,
+        &credentials.user,
+        active_membership.as_ref(),
+        &memberships,
+    )
+    .await
 }
 
 /// Switch the active Organization for this session: verify membership, resolve
@@ -103,15 +124,9 @@ pub async fn switch_organization(
             AppError::Forbidden("not a member of the target organization".into())
         })?;
 
-    let access = resolve_effective_access(identity, &user, Some(&membership)).await?;
-    let token = tokens.issue(&access)?;
+    ensure_organization_active(identity, target_organization_id).await?;
 
-    Ok(AuthSession {
-        access,
-        token,
-        expires_in: tokens.ttl_seconds(),
-        organizations: summarize_memberships(&memberships),
-    })
+    issue_session(identity, tokens, &user, Some(&membership), &memberships).await
 }
 
 /// Build the EffectiveAccess snapshot for a User in an active Membership (or
@@ -131,7 +146,11 @@ pub async fn resolve_effective_access(
         let accessible_scopes = match membership.role {
             Role::Owner => vec![Scope::organization(membership.organization_id)],
             Role::Cashier => identity
-                .list_store_scopes(membership.organization_id, membership.id)
+                .list_store_scopes(
+                    user.id,
+                    membership.organization_id,
+                    membership.id,
+                )
                 .await?
                 .into_iter()
                 .map(|store_id| Scope::store(membership.organization_id, store_id))
@@ -162,6 +181,34 @@ pub async fn resolve_effective_access(
     Err(AppError::Forbidden(
         "user has no organization membership".into(),
     ))
+}
+
+async fn ensure_organization_active(
+    identity: &dyn IdentityRepository,
+    organization_id: Uuid,
+) -> Result<(), AppError> {
+    if identity.is_organization_active(organization_id).await? {
+        Ok(())
+    } else {
+        Err(AppError::Forbidden("organization is suspended".into()))
+    }
+}
+
+async fn issue_session(
+    identity: &dyn IdentityRepository,
+    tokens: &dyn TokenService,
+    user: &User,
+    active_membership: Option<&Membership>,
+    memberships: &[Membership],
+) -> Result<AuthSession, AppError> {
+    let access = resolve_effective_access(identity, user, active_membership).await?;
+    let token = tokens.issue(&access)?;
+    Ok(AuthSession {
+        access,
+        token,
+        expires_in: tokens.ttl_seconds(),
+        organizations: summarize_memberships(memberships),
+    })
 }
 
 fn summarize_memberships(memberships: &[Membership]) -> Vec<MembershipSummary> {

@@ -225,7 +225,9 @@ async fn login_with_email_and_password_issues_effective_access_jwt() {
     assert!(permissions.iter().any(|p| p == "refund:create"));
     assert!(
         claims["scopes"].as_array().expect("scopes array").iter().any(|scope| {
-            scope["organization_id"] == organization_id.to_string() && scope["store_id"].is_null()
+            scope["type"] == "organization"
+                && scope["organization_id"] == organization_id.to_string()
+                && scope["store_id"].is_null()
         }),
         "owner scope must carry the Organization root scope: {claims}"
     );
@@ -292,11 +294,12 @@ async fn switch_organization_reissues_token_with_new_scope() {
     assert!(!permissions.iter().any(|p| p == "refund:create"));
     let scopes = claims_b["scopes"].as_array().unwrap();
     assert_eq!(scopes.len(), 1);
+    assert_eq!(scopes[0]["type"], "store");
     assert_eq!(scopes[0]["organization_id"], org_b.to_string());
     assert_eq!(scopes[0]["store_id"], store_b.to_string());
 
     // Switching to an Organization the User does not belong to is forbidden.
-    let (status, _) = send(
+    let (status, body) = send(
         &app,
         request(
             "POST",
@@ -306,7 +309,7 @@ async fn switch_organization_reissues_token_with_new_scope() {
         ),
     )
     .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(status, StatusCode::FORBIDDEN, "switch random org body: {body}");
 
     // Switching requires a valid token.
     let (status, _) = send(
@@ -320,6 +323,78 @@ async fn switch_organization_reissues_token_with_new_scope() {
     )
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    cleanup(&pool, &[user_id], &[org_a, org_b]).await;
+}
+
+#[tokio::test]
+async fn suspended_organization_is_rejected_on_login_and_switch() {
+    let pool = setup().await;
+    let org_a = seed_organization(&pool, "Active Org").await;
+    let org_b = seed_organization(&pool, "Suspended Org").await;
+    sqlx::query("UPDATE organizations SET is_active = FALSE WHERE id = $1")
+        .bind(org_b)
+        .execute(&pool)
+        .await
+        .expect("suspend org B");
+    let user_id = seed_user(&pool, &format!("suspended-{}@example.com", Uuid::new_v4())).await;
+    let email: String = sqlx::query_scalar("SELECT email FROM users WHERE id = $1")
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await
+        .expect("fetch email");
+    let _member_a = seed_membership(&pool, org_a, user_id, "owner").await;
+    let _member_b = seed_membership(&pool, org_b, user_id, "owner").await;
+
+    let app = build_app(pool.clone(), JWT_SECRET.to_string(), 900);
+
+    // Login directly into the suspended Organization is forbidden.
+    let (status, body) = send(
+        &app,
+        request(
+            "POST",
+            "/api/v1/auth/login",
+            Some(json!({
+                "email": email,
+                "password": PASSWORD,
+                "organization_id": org_b
+            })),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "suspended login body: {body}");
+
+    // Login into the active Organization succeeds...
+    let (status, body) = send(
+        &app,
+        request(
+            "POST",
+            "/api/v1/auth/login",
+            Some(json!({
+                "email": email,
+                "password": PASSWORD,
+                "organization_id": org_a
+            })),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "active login body: {body}");
+    let token = body["access_token"].as_str().unwrap().to_string();
+
+    // ...but switching to the suspended Organization is forbidden.
+    let (status, body) = send(
+        &app,
+        request(
+            "POST",
+            "/api/v1/auth/switch-organization",
+            Some(json!({ "organization_id": org_b })),
+            Some(&token),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "suspended switch body: {body}");
 
     cleanup(&pool, &[user_id], &[org_a, org_b]).await;
 }

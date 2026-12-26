@@ -896,6 +896,7 @@ dependencies = [
  "async-trait",
  "nukar-common",
  "nukar-domain",
+ "serde",
  "uuid",
 ]
 
