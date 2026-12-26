@@ -1,17 +1,39 @@
-version: "3.8"
-
 services:
   postgres:
     image: postgres:16-alpine
     container_name: nukar-postgres-dev
+    restart: "no"
     environment:
       POSTGRES_USER: nukar
       POSTGRES_PASSWORD: nukar_dev_password
       POSTGRES_DB: nukar
+    # Bind to localhost only: dev DB is never exposed on the LAN/tailnet.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    # Small-footprint settings for a dev database: no swap on this host, so cap
+    # memory and keep Postgres buffers modest.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - max_connections=20
+      - -c
+      - work_mem=4MB
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+    shm_size: 128mb
+    pids_limit: 100
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "1"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U nukar -d nukar"]
       interval: 5s
