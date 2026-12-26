@@ -5,6 +5,7 @@ edition = "2021"
 
 [dependencies]
 nukar-domain = { path = "../domain" }
+nukar-common = { path = "../common" }
 async-trait = "0.1"
 uuid = { version = "1", features = ["v4"] }
 

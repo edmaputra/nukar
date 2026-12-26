@@ -7,7 +7,15 @@ edition = "2021"
 nukar-api = { path = "../api" }
 nukar-infrastructure = { path = "../infrastructure" }
 axum = "0.8"
+sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "postgres", "migrate", "uuid"] }
 tokio = { version = "1", features = ["full"] }
+
+[dev-dependencies]
+base64 = "0.22"
+http-body-util = "0.1"
+serde_json = "1"
+tower = { version = "0.5", features = ["util"] }
+uuid = { version = "1", features = ["v4"] }
 
 # Composition root: wires infrastructure adapters to the API presentation layer.
 # This is the only crate that depends on both `api` and `infrastructure`.
