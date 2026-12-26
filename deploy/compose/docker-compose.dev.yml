@@ -27,8 +27,8 @@ services:
         limits:
           cpus: "0.50"
           memory: 512M
+          pids: 100
     shm_size: 128mb
-    pids_limit: 100
     logging:
       driver: json-file
       options:
