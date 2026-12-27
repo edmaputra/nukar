@@ -613,6 +613,18 @@ async fn platform_operator_onboards_organization_owner_and_store() {
     assert_eq!(status, StatusCode::OK, "suspend body: {body}");
     assert_eq!(body["is_active"], false);
 
+    // Suspension also takes effect for already-issued tokens.
+    let (status, body) = send(
+        &app,
+        request("GET", "/api/v1/auth/me", None, Some(&owner_token)),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "suspended active-token body: {body}"
+    );
+
     let (status, _) = send(
         &app,
         request(
@@ -643,6 +655,70 @@ async fn platform_operator_onboards_organization_owner_and_store() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 
     cleanup(&pool, &[operator_id, owner_user_id], &[organization_id]).await;
+}
+
+#[tokio::test]
+async fn onboarding_adds_membership_for_existing_platform_wide_user() {
+    let pool = setup().await;
+    let existing_org = seed_organization(&pool, "First Org").await;
+    let owner_email = format!("existing-owner-{}@example.com", Uuid::new_v4());
+    let existing_user_id = seed_user(&pool, &owner_email).await;
+    let _existing_membership = seed_membership(&pool, existing_org, existing_user_id, "owner").await;
+
+    let operator_email = format!("operator-{}@example.com", Uuid::new_v4());
+    let operator_id = seed_platform_operator(&pool, &operator_email).await;
+
+    let app = build_app(pool.clone(), JWT_SECRET.to_string(), 900);
+    let (status, body) = send(
+        &app,
+        request(
+            "POST",
+            "/api/v1/auth/login",
+            Some(json!({ "email": operator_email, "password": PASSWORD })),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "operator login body: {body}");
+    let operator_token = body["access_token"].as_str().unwrap().to_string();
+
+    let (status, body) = send(
+        &app,
+        request(
+            "POST",
+            "/api/v1/platform/organizations",
+            Some(json!({
+                "name": "Second Org",
+                "owner": { "email": owner_email, "password": "ignored-password-123" },
+                "store": { "name": "Second Store" }
+            })),
+            Some(&operator_token),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "onboard existing body: {body}");
+    assert_eq!(body["owner"]["id"], existing_user_id.to_string());
+    let new_org_id: Uuid = body["organization"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+
+    // The existing User's original password still works and they now have two Memberships.
+    let (status, body) = send(
+        &app,
+        request(
+            "POST",
+            "/api/v1/auth/login",
+            Some(json!({ "email": owner_email, "password": PASSWORD })),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "existing owner login body: {body}");
+    assert_eq!(body["organizations"].as_array().unwrap().len(), 2);
+
+    cleanup(&pool, &[operator_id, existing_user_id], &[existing_org, new_org_id]).await;
 }
 
 #[tokio::test]

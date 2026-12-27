@@ -15,12 +15,6 @@ pub struct BcryptPasswordHasher {
     cost: u32,
 }
 
-impl BcryptPasswordHasher {
-    pub fn new(cost: u32) -> Self {
-        Self { cost }
-    }
-}
-
 impl Default for BcryptPasswordHasher {
     fn default() -> Self {
         Self {

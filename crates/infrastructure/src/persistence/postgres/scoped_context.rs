@@ -44,6 +44,19 @@ impl RlsContextFactory for PostgresRlsContextFactory {
                     .execute(&mut *conn)
                     .await
                     .map_err(db_error)?;
+                // Suspending an Organization takes effect immediately for
+                // already-issued tokens, not only at next login/switch.
+                let active: Option<(bool,)> =
+                    sqlx::query_as("SELECT is_active FROM organizations WHERE id = $1")
+                        .bind(organization_id)
+                        .fetch_optional(&mut *conn)
+                        .await
+                        .map_err(db_error)?;
+                if !matches!(active, Some((true,))) {
+                    return Err(AppError::Forbidden(
+                        "organization is suspended".into(),
+                    ));
+                }
             }
             Ok::<(), AppError>(())
         }

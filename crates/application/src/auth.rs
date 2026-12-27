@@ -7,6 +7,7 @@ use nukar_domain::user::User;
 
 use crate::authorization::PLATFORM_PERMISSIONS;
 use crate::ports::{EffectiveAccess, IdentityRepository, PasswordHasher, TokenService};
+use crate::normalize_email;
 
 #[derive(Debug, Clone)]
 pub struct LoginCommand {
@@ -37,7 +38,7 @@ pub async fn login(
     tokens: &dyn TokenService,
     command: LoginCommand,
 ) -> Result<AuthSession, AppError> {
-    let email = command.email.trim().to_lowercase();
+    let email = normalize_email(&command.email);
     let credentials = identity
         .find_user_by_email(&email)
         .await?

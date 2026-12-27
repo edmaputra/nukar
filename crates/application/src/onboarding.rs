@@ -2,7 +2,10 @@ use uuid::Uuid;
 
 use nukar_common::AppError;
 
-use crate::ports::{NewOrganization, OrganizationProfile, PasswordHasher, PlatformRepository};
+use crate::normalize_email;
+use crate::ports::{
+    OrganizationOnboarding, OrganizationProfile, PasswordHasher, PlatformRepository,
+};
 
 #[derive(Debug, Clone)]
 pub struct OnboardOrganizationCommand {
@@ -43,7 +46,7 @@ pub async fn onboard_organization(
         return Err(AppError::BadRequest("store name is required".into()));
     }
 
-    let owner_email = command.owner_email.trim().to_lowercase();
+    let owner_email = normalize_email(&command.owner_email);
     if owner_email.is_empty() || !owner_email.contains('@') {
         return Err(AppError::BadRequest("valid owner email is required".into()));
     }
@@ -57,11 +60,23 @@ pub async fn onboard_organization(
     let currency = command
         .currency
         .unwrap_or_else(|| "IDR".to_string());
+    if !currency.eq_ignore_ascii_case("IDR") {
+        return Err(AppError::BadRequest("MVP supports IDR only".into()));
+    }
     let timezone = command
         .timezone
         .unwrap_or_else(|| "Asia/Jakarta".to_string());
+    if timezone.trim().is_empty() {
+        return Err(AppError::BadRequest("timezone is required".into()));
+    }
     let store_currency = command.store_currency.unwrap_or_else(|| currency.clone());
+    if !store_currency.eq_ignore_ascii_case("IDR") {
+        return Err(AppError::BadRequest("MVP supports IDR only".into()));
+    }
     let store_timezone = command.store_timezone.unwrap_or_else(|| timezone.clone());
+    if store_timezone.trim().is_empty() {
+        return Err(AppError::BadRequest("store timezone is required".into()));
+    }
     let tax_rate_minor_units = command.tax_rate_minor_units.unwrap_or(0);
     if tax_rate_minor_units < 0 {
         return Err(AppError::BadRequest(
@@ -74,7 +89,7 @@ pub async fn onboard_organization(
     let owner_user_id = Uuid::new_v4();
     let store_id = Uuid::new_v4();
 
-    let onboarding = NewOrganization {
+    let onboarding = OrganizationOnboarding {
         organization_id,
         name,
         currency,
@@ -89,13 +104,13 @@ pub async fn onboard_organization(
         tax_rate_minor_units,
     };
 
-    let organization = platform
+    let created = platform
         .create_organization_with_owner_and_store(&onboarding)
         .await?;
 
     Ok(OnboardOrganizationResult {
-        organization,
-        owner_user_id,
+        organization: created.profile,
+        owner_user_id: created.owner_user_id,
         owner_email,
         store_id,
         store_name,

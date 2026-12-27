@@ -2,19 +2,24 @@ use nukar_common::AppError;
 
 use crate::ports::EffectiveAccess;
 
-/// Platform Operator permission set (no Organization or Store scope).
-pub const PLATFORM_PERMISSIONS: &[&str] = &[
-    "platform:organization:manage",
-    "platform:organization:read",
-];
+pub const PERMISSION_PLATFORM_MANAGE: &str = "platform:organization:manage";
+pub const PERMISSION_PLATFORM_READ: &str = "platform:organization:read";
 
-/// Check a permission against the verified EffectiveAccess claims.
-pub fn require_permission(access: &EffectiveAccess, permission: &str) -> Result<(), AppError> {
-    if access.permissions.iter().any(|granted| granted == permission) {
-        Ok(())
-    } else {
-        Err(AppError::Forbidden(format!(
-            "missing permission: {permission}"
-        )))
+/// Platform Operator permission set (no Organization or Store scope).
+pub const PLATFORM_PERMISSIONS: &[&str] = &[PERMISSION_PLATFORM_MANAGE, PERMISSION_PLATFORM_READ];
+
+impl EffectiveAccess {
+    pub fn has_permission(&self, permission: &str) -> bool {
+        self.permissions.iter().any(|granted| granted == permission)
+    }
+
+    pub fn require_permission(&self, permission: &str) -> Result<(), AppError> {
+        if self.has_permission(permission) {
+            Ok(())
+        } else {
+            Err(AppError::Forbidden(format!(
+                "missing permission: {permission}"
+            )))
+        }
     }
 }

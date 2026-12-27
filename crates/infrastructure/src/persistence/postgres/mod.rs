@@ -53,6 +53,10 @@ pub async fn begin_platform_tx<'a>(
         .execute(&mut *tx)
         .await
         .map_err(db_error)?;
+    sqlx::query("SELECT set_config('app.platform_operator', 'true', true)")
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
     Ok(tx)
 }
 

@@ -86,7 +86,7 @@ pub struct OrganizationProfile {
 
 /// Data required to onboard an Organization with its first Owner and first Store.
 #[derive(Debug, Clone)]
-pub struct NewOrganization {
+pub struct OrganizationOnboarding {
     pub organization_id: Uuid,
     pub name: String,
     pub currency: String,
@@ -101,14 +101,20 @@ pub struct NewOrganization {
     pub tax_rate_minor_units: i64,
 }
 
+#[derive(Debug, Clone)]
+pub struct OnboardedOrganization {
+    pub profile: OrganizationProfile,
+    pub owner_user_id: Uuid,
+}
+
 /// Platform Operator operations on Organization metadata. Implemented with the
 /// least-privilege `nukar_platform` DB role (no grants on sales tables).
 #[async_trait]
 pub trait PlatformRepository: Send + Sync {
     async fn create_organization_with_owner_and_store(
         &self,
-        onboarding: &NewOrganization,
-    ) -> Result<OrganizationProfile, AppError>;
+        onboarding: &OrganizationOnboarding,
+    ) -> Result<OnboardedOrganization, AppError>;
     async fn find_organization_profile(
         &self,
         organization_id: Uuid,

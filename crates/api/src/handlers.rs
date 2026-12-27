@@ -7,7 +7,9 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use nukar_application::auth::{self, AuthSession, LoginCommand};
-use nukar_application::authorization::require_permission;
+use nukar_application::authorization::{
+    PERMISSION_PLATFORM_MANAGE, PERMISSION_PLATFORM_READ,
+};
 use nukar_application::onboarding::{self, OnboardOrganizationCommand};
 use nukar_application::ports::{
     EffectiveAccess, OrganizationProfile, ScopeSnapshot, ScopedContext,
@@ -15,9 +17,6 @@ use nukar_application::ports::{
 
 use crate::error::ApiError;
 use crate::state::AppState;
-
-const PERMISSION_PLATFORM_MANAGE: &str = "platform:organization:manage";
-const PERMISSION_PLATFORM_READ: &str = "platform:organization:read";
 
 /// Liveness check: the server is up and ready to serve requests.
 pub async fn health() -> &'static str {
@@ -192,7 +191,7 @@ pub async fn create_organization(
     Extension(access): Extension<EffectiveAccess>,
     Json(payload): Json<OnboardOrganizationPayload>,
 ) -> Result<(StatusCode, Json<OnboardOrganizationResponse>), ApiError> {
-    require_permission(&access, PERMISSION_PLATFORM_MANAGE)?;
+    access.require_permission(PERMISSION_PLATFORM_MANAGE)?;
 
     let result = onboarding::onboard_organization(
         state.platform.as_ref(),
@@ -233,7 +232,7 @@ pub async fn get_organization_profile(
     Extension(access): Extension<EffectiveAccess>,
     Path(organization_id): Path<Uuid>,
 ) -> Result<Json<OrganizationProfileDto>, ApiError> {
-    require_permission(&access, PERMISSION_PLATFORM_READ)?;
+    access.require_permission(PERMISSION_PLATFORM_READ)?;
     let profile =
         onboarding::find_organization_profile(state.platform.as_ref(), organization_id).await?;
     Ok(Json(profile_dto(profile)))
@@ -245,7 +244,7 @@ pub async fn suspend_organization(
     Extension(access): Extension<EffectiveAccess>,
     Path(organization_id): Path<Uuid>,
 ) -> Result<Json<OrganizationProfileDto>, ApiError> {
-    require_permission(&access, PERMISSION_PLATFORM_MANAGE)?;
+    access.require_permission(PERMISSION_PLATFORM_MANAGE)?;
     let profile =
         onboarding::suspend_organization(state.platform.as_ref(), organization_id).await?;
     Ok(Json(profile_dto(profile)))
