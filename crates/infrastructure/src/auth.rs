@@ -10,10 +10,31 @@ use nukar_application::ports::{
 use nukar_common::AppError;
 use nukar_domain::scope::Scope;
 
-/// Bcrypt password verification adapter.
-pub struct BcryptPasswordHasher;
+/// Bcrypt password hashing/verification adapter.
+pub struct BcryptPasswordHasher {
+    cost: u32,
+}
+
+impl BcryptPasswordHasher {
+    pub fn new(cost: u32) -> Self {
+        Self { cost }
+    }
+}
+
+impl Default for BcryptPasswordHasher {
+    fn default() -> Self {
+        Self {
+            cost: bcrypt::DEFAULT_COST,
+        }
+    }
+}
 
 impl PasswordHasher for BcryptPasswordHasher {
+    fn hash(&self, password: &str) -> Result<String, AppError> {
+        bcrypt::hash(password, self.cost)
+            .map_err(|err| AppError::Internal(format!("failed to hash password: {err}")))
+    }
+
     fn verify(&self, password: &str, hash: &str) -> bool {
         bcrypt::verify(password, hash).unwrap_or(false)
     }

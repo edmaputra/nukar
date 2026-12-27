@@ -5,13 +5,8 @@ use nukar_domain::membership::{Membership, Role};
 use nukar_domain::scope::Scope;
 use nukar_domain::user::User;
 
+use crate::authorization::PLATFORM_PERMISSIONS;
 use crate::ports::{EffectiveAccess, IdentityRepository, PasswordHasher, TokenService};
-
-/// Platform Operator permissions (no Organization or Store scope).
-pub const PLATFORM_PERMISSIONS: &[&str] = &[
-    "platform:organization:manage",
-    "platform:organization:read",
-];
 
 #[derive(Debug, Clone)]
 pub struct LoginCommand {

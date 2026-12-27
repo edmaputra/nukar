@@ -53,15 +53,24 @@ async fn seed_store(pool: &PgPool, organization_id: Uuid, name: &str) -> Uuid {
 }
 
 async fn seed_user(pool: &PgPool, email: &str) -> Uuid {
+    seed_user_with_flag(pool, email, false).await
+}
+
+async fn seed_platform_operator(pool: &PgPool, email: &str) -> Uuid {
+    seed_user_with_flag(pool, email, true).await
+}
+
+async fn seed_user_with_flag(pool: &PgPool, email: &str, is_platform_operator: bool) -> Uuid {
     let id = Uuid::new_v4();
     let hash = hash_password(PASSWORD, 4);
     sqlx::query(
         "INSERT INTO users (id, email, password_hash, is_platform_operator)
-         VALUES ($1, $2, $3, FALSE)",
+         VALUES ($1, $2, $3, $4)",
     )
     .bind(id)
     .bind(email)
     .bind(hash)
+    .bind(is_platform_operator)
     .execute(pool)
     .await
     .expect("insert user");
@@ -458,4 +467,221 @@ async fn middleware_uses_verified_claim_for_rls_context() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     cleanup(&pool, &[user_id], &[org_a, org_b]).await;
+}
+
+#[tokio::test]
+async fn platform_operator_onboards_organization_owner_and_store() {
+    let pool = setup().await;
+    let operator_email = format!("operator-{}@example.com", Uuid::new_v4());
+    let operator_id = seed_platform_operator(&pool, &operator_email).await;
+    let owner_email = format!("new-owner-{}@example.com", Uuid::new_v4());
+
+    let app = build_app(pool.clone(), JWT_SECRET.to_string(), 900);
+
+    // Platform Operator signs in with no active Organization / scope.
+    let (status, body) = send(
+        &app,
+        request(
+            "POST",
+            "/api/v1/auth/login",
+            Some(json!({ "email": operator_email, "password": PASSWORD })),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "operator login body: {body}");
+    assert!(body["active_organization_id"].is_null());
+    let operator_token = body["access_token"].as_str().unwrap().to_string();
+    let operator_claims = decode_jwt_payload(&operator_token);
+    assert!(operator_claims["active_organization_id"].is_null());
+    assert_eq!(operator_claims["scopes"].as_array().unwrap().len(), 0);
+    let operator_permissions = operator_claims["permissions"].as_array().unwrap();
+    assert!(operator_permissions
+        .iter()
+        .any(|permission| permission == "platform:organization:manage"));
+
+    // Platform Operator has no Organization metadata through the normal /me route.
+    let (status, me_body) = send(
+        &app,
+        request("GET", "/api/v1/auth/me", None, Some(&operator_token)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "operator me body: {me_body}");
+    assert!(me_body["active_organization_id"].is_null());
+    assert!(me_body["organization"].is_null());
+
+    // Onboard Organization + first Owner + first Store in one call.
+    let (status, body) = send(
+        &app,
+        request(
+            "POST",
+            "/api/v1/platform/organizations",
+            Some(json!({
+                "name": "Cafe Baru",
+                "owner": { "email": owner_email, "password": "owner-password-123" },
+                "store": { "name": "Cafe Baru Main", "tax_rate_minor_units": 1100 }
+            })),
+            Some(&operator_token),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "onboard body: {body}");
+    let organization_id: Uuid = body["organization"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let owner_user_id: Uuid = body["owner"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(body["organization"]["name"], "Cafe Baru");
+    assert_eq!(body["organization"]["is_active"], true);
+    assert_eq!(body["organization"]["store_count"], 1);
+    assert!(!body["organization"]["created_at"].as_str().unwrap().is_empty());
+    assert_eq!(body["owner"]["email"], owner_email);
+    assert_eq!(body["store"]["name"], "Cafe Baru Main");
+
+    // First Owner can sign in with the credentials chosen at onboarding.
+    let (status, body) = send(
+        &app,
+        request(
+            "POST",
+            "/api/v1/auth/login",
+            Some(json!({ "email": owner_email, "password": "owner-password-123" })),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "owner login body: {body}");
+    assert_eq!(body["active_organization_id"], organization_id.to_string());
+    assert_eq!(body["organizations"][0]["role"], "owner");
+    let owner_token = body["access_token"].as_str().unwrap().to_string();
+
+    // Platform Operator can view Organization profile metadata.
+    let (status, body) = send(
+        &app,
+        request(
+            "GET",
+            &format!("/api/v1/platform/organizations/{organization_id}"),
+            None,
+            Some(&operator_token),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "profile body: {body}");
+    assert_eq!(body["name"], "Cafe Baru");
+    assert_eq!(body["store_count"], 1);
+    assert_eq!(body["is_active"], true);
+
+    // Owner has no platform permissions.
+    let (status, _) = send(
+        &app,
+        request(
+            "GET",
+            &format!("/api/v1/platform/organizations/{organization_id}"),
+            None,
+            Some(&owner_token),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = send(
+        &app,
+        request(
+            "POST",
+            &format!("/api/v1/platform/organizations/{organization_id}/suspend"),
+            None,
+            Some(&owner_token),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Platform Operator suspends the Organization; its Owner can no longer sign in.
+    let (status, body) = send(
+        &app,
+        request(
+            "POST",
+            &format!("/api/v1/platform/organizations/{organization_id}/suspend"),
+            None,
+            Some(&operator_token),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "suspend body: {body}");
+    assert_eq!(body["is_active"], false);
+
+    let (status, _) = send(
+        &app,
+        request(
+            "POST",
+            "/api/v1/auth/login",
+            Some(json!({
+                "email": owner_email,
+                "password": "owner-password-123",
+                "organization_id": organization_id
+            })),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Unknown Organization profile returns 404.
+    let (status, _) = send(
+        &app,
+        request(
+            "GET",
+            &format!("/api/v1/platform/organizations/{}", Uuid::new_v4()),
+            None,
+            Some(&operator_token),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    cleanup(&pool, &[operator_id, owner_user_id], &[organization_id]).await;
+}
+
+#[tokio::test]
+async fn owner_cannot_create_organizations() {
+    let pool = setup().await;
+    let organization_id = seed_organization(&pool, "Existing Org").await;
+    let owner_email = format!("plain-owner-{}@example.com", Uuid::new_v4());
+    let user_id = seed_user(&pool, &owner_email).await;
+    let _membership_id = seed_membership(&pool, organization_id, user_id, "owner").await;
+
+    let app = build_app(pool.clone(), JWT_SECRET.to_string(), 900);
+    let (status, body) = send(
+        &app,
+        request(
+            "POST",
+            "/api/v1/auth/login",
+            Some(json!({ "email": owner_email, "password": PASSWORD })),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "owner login body: {body}");
+    let owner_token = body["access_token"].as_str().unwrap().to_string();
+
+    let (status, body) = send(
+        &app,
+        request(
+            "POST",
+            "/api/v1/platform/organizations",
+            Some(json!({
+                "name": "Not Allowed",
+                "owner": { "email": "someone@example.com", "password": "owner-password-123" },
+                "store": { "name": "Not Allowed Store" }
+            })),
+            Some(&owner_token),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "owner create org body: {body}");
+
+    cleanup(&pool, &[user_id], &[organization_id]).await;
 }

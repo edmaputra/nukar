@@ -1,4 +1,5 @@
-// Endpoint routing (Axum): auth, catalog, orders, shifts, payments, voids/refunds, reports.
+// Endpoint routing (Axum): auth, platform onboarding, catalog, orders, shifts,
+// payments, voids/refunds, reports.
 
 use axum::middleware;
 use axum::routing::{get, post};
@@ -15,6 +16,18 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/auth/switch-organization",
             post(handlers::switch_organization),
+        )
+        .route(
+            "/api/v1/platform/organizations",
+            post(handlers::create_organization),
+        )
+        .route(
+            "/api/v1/platform/organizations/{organization_id}",
+            get(handlers::get_organization_profile),
+        )
+        .route(
+            "/api/v1/platform/organizations/{organization_id}/suspend",
+            post(handlers::suspend_organization),
         )
         .route_layer(middleware::from_fn_with_state(state.clone(), require_auth))
         .with_state(state.clone());

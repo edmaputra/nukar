@@ -40,8 +40,9 @@ pub trait IdentityRepository: Send + Sync {
     async fn is_organization_active(&self, organization_id: Uuid) -> Result<bool, AppError>;
 }
 
-/// Password verification port (bcrypt adapter in infrastructure).
+/// Password hashing/verification port (bcrypt adapter in infrastructure).
 pub trait PasswordHasher: Send + Sync {
+    fn hash(&self, password: &str) -> Result<String, AppError>;
     fn verify(&self, password: &str, hash: &str) -> bool;
 }
 
@@ -69,6 +70,53 @@ pub trait RlsContextFactory: Send + Sync {
         &self,
         organization_id: Option<Uuid>,
     ) -> Result<Arc<dyn ScopedContext>, AppError>;
+}
+
+/// Metadata view of an Organization for the Platform Operator.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrganizationProfile {
+    pub id: Uuid,
+    pub name: String,
+    pub currency: String,
+    pub timezone: String,
+    pub is_active: bool,
+    pub store_count: i64,
+    pub created_at: String,
+}
+
+/// Data required to onboard an Organization with its first Owner and first Store.
+#[derive(Debug, Clone)]
+pub struct NewOrganization {
+    pub organization_id: Uuid,
+    pub name: String,
+    pub currency: String,
+    pub timezone: String,
+    pub owner_user_id: Uuid,
+    pub owner_email: String,
+    pub owner_password_hash: String,
+    pub store_id: Uuid,
+    pub store_name: String,
+    pub store_currency: String,
+    pub store_timezone: String,
+    pub tax_rate_minor_units: i64,
+}
+
+/// Platform Operator operations on Organization metadata. Implemented with the
+/// least-privilege `nukar_platform` DB role (no grants on sales tables).
+#[async_trait]
+pub trait PlatformRepository: Send + Sync {
+    async fn create_organization_with_owner_and_store(
+        &self,
+        onboarding: &NewOrganization,
+    ) -> Result<OrganizationProfile, AppError>;
+    async fn find_organization_profile(
+        &self,
+        organization_id: Uuid,
+    ) -> Result<Option<OrganizationProfile>, AppError>;
+    async fn suspend_organization(
+        &self,
+        organization_id: Uuid,
+    ) -> Result<Option<OrganizationProfile>, AppError>;
 }
 
 /// The effective-access snapshot carried in short-lived JWT claims

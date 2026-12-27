@@ -1,3 +1,4 @@
+pub mod platform;
 pub mod repository;
 pub mod rls;
 pub mod scoped_context;
@@ -8,6 +9,7 @@ use uuid::Uuid;
 
 use nukar_common::AppError;
 
+pub use platform::PostgresPlatformRepository;
 pub use repository::{PostgresIdentityRepository, PostgresOrganizationRepository};
 pub use scoped_context::PostgresRlsContextFactory;
 
@@ -35,6 +37,19 @@ pub async fn begin_app_tx<'a>(
 ) -> Result<Transaction<'a, Postgres>, AppError> {
     let mut tx = pool.begin().await.map_err(db_error)?;
     sqlx::query("SET LOCAL ROLE nukar_app")
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    Ok(tx)
+}
+
+/// Least-privilege Platform Operator transaction: role `nukar_platform` has
+/// grants on Organization/Store metadata only, never on sales tables.
+pub async fn begin_platform_tx<'a>(
+    pool: &'a PgPool,
+) -> Result<Transaction<'a, Postgres>, AppError> {
+    let mut tx = pool.begin().await.map_err(db_error)?;
+    sqlx::query("SET LOCAL ROLE nukar_platform")
         .execute(&mut *tx)
         .await
         .map_err(db_error)?;
