@@ -6,7 +6,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use nukar_application::auth::{self, AuthSession, LoginCommand};
+use nukar_application::authentication::{self, AuthSession, LoginCommand};
 use nukar_application::authorization::{
     PERMISSION_PLATFORM_MANAGE, PERMISSION_PLATFORM_READ,
 };
@@ -126,7 +126,7 @@ pub async fn login(
     State(state): State<AppState>,
     Json(payload): Json<LoginPayload>,
 ) -> Result<Json<AuthResponseDto>, ApiError> {
-    let session = auth::login(
+    let session = authentication::login(
         state.identity.as_ref(),
         state.password_hasher.as_ref(),
         state.token_service.as_ref(),
@@ -145,7 +145,7 @@ pub async fn switch_organization(
     Extension(current): Extension<EffectiveAccess>,
     Json(payload): Json<SwitchOrganizationPayload>,
 ) -> Result<Json<AuthResponseDto>, ApiError> {
-    let session = auth::switch_organization(
+    let session = authentication::switch_organization(
         state.identity.as_ref(),
         state.token_service.as_ref(),
         &current,

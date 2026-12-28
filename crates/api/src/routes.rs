@@ -5,8 +5,8 @@ use axum::middleware;
 use axum::routing::{get, post};
 use axum::Router;
 
+use crate::auth_guard::require_auth;
 use crate::handlers;
-use crate::middleware::require_auth;
 use crate::state::AppState;
 
 /// Build the HTTP application router.

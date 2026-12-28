@@ -1,4 +1,4 @@
-pub mod auth;
+pub mod authentication;
 pub mod authorization;
 pub mod onboarding;
 pub mod ports;
