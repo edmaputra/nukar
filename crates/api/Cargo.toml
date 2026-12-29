@@ -6,9 +6,11 @@ edition = "2021"
 [dependencies]
 nukar-domain = { path = "../domain" }
 nukar-application = { path = "../application" }
+nukar-common = { path = "../common" }
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
+uuid = { version = "1", features = ["serde"] }
 
 # HTTP Presentation Layer (Axum server): routes, handlers, middleware.
 # Depends on application ports only; adapter wiring lives in a binary crate.
