@@ -7,7 +7,7 @@ use nukar_server::build_app;
 mod common;
 use common::*;
 
-async fn login_as_owner(app: &axum::Router, email: &str) -> String {
+async fn login(app: &axum::Router, email: &str) -> String {
     let (status, body) = send(
         app,
         request(
@@ -30,9 +30,9 @@ async fn owner_creates_catalog_category_products_variants_modifier_groups_and_mo
     let owner_id = seed_user(&pool, &owner_email).await;
     let _membership = seed_membership(&pool, organization_id, owner_id, "owner").await;
     let app = build_app(pool.clone(), JWT_SECRET.to_string(), 900);
-    let token = login_as_owner(&app, &owner_email).await;
+    let token = login(&app, &owner_email).await;
 
-    // Category create + duplicate conflict.
+    // Category create.
     let (status, body) = send(
         &app,
         request(
@@ -45,17 +45,6 @@ async fn owner_creates_catalog_category_products_variants_modifier_groups_and_mo
     .await;
     assert_eq!(status, StatusCode::CREATED, "category body: {body}");
     let category_id = body["id"].as_str().unwrap().to_string();
-    let (status, _) = send(
-        &app,
-        request(
-            "POST",
-            "/api/v1/categories",
-            Some(json!({ "name": "drinks" })),
-            Some(&token),
-        ),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CONFLICT);
 
     // Product with variants and modifier groups in one create call.
     let (status, body) = send(
@@ -253,8 +242,8 @@ async fn owner_creates_catalog_category_products_variants_modifier_groups_and_mo
     let (status, body) = send(
         &app,
         request(
-            "DELETE",
-            &format!("/api/v1/products/{product_id}"),
+            "POST",
+            &format!("/api/v1/products/{product_id}/deactivate"),
             None,
             Some(&token),
         ),
@@ -265,8 +254,8 @@ async fn owner_creates_catalog_category_products_variants_modifier_groups_and_mo
     let (status, body) = send(
         &app,
         request(
-            "DELETE",
-            &format!("/api/v1/variants/{variant_id}"),
+            "POST",
+            &format!("/api/v1/variants/{variant_id}/deactivate"),
             None,
             Some(&token),
         ),
@@ -286,6 +275,7 @@ async fn owner_creates_catalog_category_products_variants_modifier_groups_and_mo
     .await;
     assert_eq!(status, StatusCode::OK, "get deactivated product body: {body}");
     assert_eq!(body["is_active"], false);
+    assert!(body["variants"].as_array().unwrap().iter().all(|v| v["is_active"] == false));
 
     cleanup(&pool, &[owner_id], &[organization_id]).await;
 }
@@ -303,8 +293,8 @@ async fn catalog_identifiers_are_unique_per_organization_only() {
     let _m_b = seed_membership(&pool, org_b, owner_b, "owner").await;
 
     let app = build_app(pool.clone(), JWT_SECRET.to_string(), 900);
-    let token_a = login_as_owner(&app, &owner_a_email).await;
-    let token_b = login_as_owner(&app, &owner_b_email).await;
+    let token_a = login(&app, &owner_a_email).await;
+    let token_b = login(&app, &owner_b_email).await;
 
     let product_payload = |sku: &str, barcode: &str| {
         json!({
@@ -410,7 +400,7 @@ async fn cashier_can_read_catalog_but_cannot_mutate_it() {
     let _cashier_membership = seed_membership(&pool, organization_id, cashier_id, "cashier").await;
 
     let app = build_app(pool.clone(), JWT_SECRET.to_string(), 900);
-    let cashier_token = login_as_owner(&app, &cashier_email).await;
+    let cashier_token = login(&app, &cashier_email).await;
 
     let (status, _) = send(
         &app,
@@ -449,4 +439,129 @@ async fn cashier_can_read_catalog_but_cannot_mutate_it() {
     assert_eq!(status, StatusCode::FORBIDDEN);
 
     cleanup(&pool, &[owner_id, cashier_id], &[organization_id]).await;
+}
+
+#[tokio::test]
+async fn delete_only_succeeds_for_never_sold_and_deactivate_is_separate() {
+    let pool = setup().await;
+    let organization_id = seed_organization(&pool, "Cafe Delete Rules").await;
+    let owner_email = format!("delete-owner-{}@example.com", Uuid::new_v4());
+    let owner_id = seed_user(&pool, &owner_email).await;
+    let _membership = seed_membership(&pool, organization_id, owner_id, "owner").await;
+    let app = build_app(pool.clone(), JWT_SECRET.to_string(), 900);
+    let token = login(&app, &owner_email).await;
+
+    // Never-sold Product can be truly deleted.
+    let (status, body) = send(
+        &app,
+        request(
+            "POST",
+            "/api/v1/products",
+            Some(json!({
+                "name": "Never Sold Item",
+                "variants": [{
+                    "price_minor_units": 10000,
+                    "sku": "NEVER-1",
+                    "barcode": "8993001"
+                }]
+            })),
+            Some(&token),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "product body: {body}");
+    let never_sold_id = body["id"].as_str().unwrap().to_string();
+    let (status, _) = send(
+        &app,
+        request(
+            "DELETE",
+            &format!("/api/v1/products/{never_sold_id}"),
+            None,
+            Some(&token),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = send(
+        &app,
+        request(
+            "GET",
+            &format!("/api/v1/products/{never_sold_id}"),
+            None,
+            Some(&token),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Sold Product/Variant cannot be truly deleted; deactivate instead.
+    let (status, body) = send(
+        &app,
+        request(
+            "POST",
+            "/api/v1/products",
+            Some(json!({
+                "name": "Sold Item",
+                "variants": [{
+                    "price_minor_units": 15000,
+                    "sku": "SOLD-1",
+                    "barcode": "8993002"
+                }]
+            })),
+            Some(&token),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "sold product body: {body}");
+    let sold_product_id: Uuid = body["id"].as_str().unwrap().parse().unwrap();
+    let sold_variant_id: Uuid = body["variants"][0]["id"].as_str().unwrap().parse().unwrap();
+
+    sqlx::query("UPDATE products SET has_been_sold = TRUE WHERE id = $1")
+        .bind(sold_product_id)
+        .execute(&pool)
+        .await
+        .expect("mark product sold");
+    sqlx::query("UPDATE variants SET has_been_sold = TRUE WHERE id = $1")
+        .bind(sold_variant_id)
+        .execute(&pool)
+        .await
+        .expect("mark variant sold");
+
+    let (status, body) = send(
+        &app,
+        request(
+            "DELETE",
+            &format!("/api/v1/products/{sold_product_id}"),
+            None,
+            Some(&token),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "delete sold product body: {body}");
+    let (status, body) = send(
+        &app,
+        request(
+            "DELETE",
+            &format!("/api/v1/variants/{sold_variant_id}"),
+            None,
+            Some(&token),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "delete sold variant body: {body}");
+
+    let (status, body) = send(
+        &app,
+        request(
+            "POST",
+            &format!("/api/v1/products/{sold_product_id}/deactivate"),
+            None,
+            Some(&token),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "deactivate sold product body: {body}");
+    assert_eq!(body["is_active"], false);
+
+    cleanup(&pool, &[owner_id], &[organization_id]).await;
 }

@@ -196,6 +196,16 @@ pub trait CatalogRepository: Send + Sync {
         organization_id: Uuid,
         modifier: &Modifier,
     ) -> Result<(), AppError>;
+    async fn delete_product(
+        &self,
+        organization_id: Uuid,
+        product_id: Uuid,
+    ) -> Result<bool, AppError>;
+    async fn delete_variant(
+        &self,
+        organization_id: Uuid,
+        variant_id: Uuid,
+    ) -> Result<bool, AppError>;
 }
 
 /// The effective-access snapshot carried in short-lived JWT claims

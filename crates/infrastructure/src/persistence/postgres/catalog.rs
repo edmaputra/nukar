@@ -1,10 +1,8 @@
 use async_trait::async_trait;
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use nukar_application::ports::{
-    CatalogRepository, ModifierGroupDetail, ProductDetail,
-};
+use nukar_application::ports::{CatalogRepository, ModifierGroupDetail, ProductDetail};
 use nukar_common::AppError;
 use nukar_domain::catalog::{Category, Modifier, ModifierGroup, Product, Variant};
 
@@ -21,6 +19,27 @@ impl PostgresCatalogRepository {
     }
 }
 
+type VariantRow = (
+    Uuid,
+    Uuid,
+    Uuid,
+    String,
+    i64,
+    Option<String>,
+    Option<String>,
+    bool,
+    bool,
+    bool,
+);
+
+type ProductRow = (Uuid, Uuid, Option<Uuid>, String, String, bool, bool);
+type GroupRow = (Uuid, Uuid, Uuid, String, bool, i32, i32);
+
+const PRODUCT_COLUMNS: &str =
+    "id, organization_id, category_id, name, description, is_active, has_been_sold";
+const VARIANT_COLUMNS: &str =
+    "id, organization_id, product_id, name, price_minor_units, sku, barcode, stockable, is_active, has_been_sold";
+
 #[async_trait]
 impl CatalogRepository for PostgresCatalogRepository {
     async fn create_category(
@@ -29,15 +48,13 @@ impl CatalogRepository for PostgresCatalogRepository {
         category: &Category,
     ) -> Result<(), AppError> {
         let mut tx = begin_org_tx(&self.pool, organization_id).await?;
-        sqlx::query(
-            "INSERT INTO categories (id, organization_id, name) VALUES ($1, $2, $3)",
-        )
-        .bind(category.id)
-        .bind(organization_id)
-        .bind(&category.name)
-        .execute(&mut *tx)
-        .await
-        .map_err(map_catalog_write_error)?;
+        sqlx::query("INSERT INTO categories (id, organization_id, name) VALUES ($1, $2, $3)")
+            .bind(category.id)
+            .bind(organization_id)
+            .bind(&category.name)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_catalog_write_error)?;
         tx.commit().await.map_err(db_error)?;
         Ok(())
     }
@@ -78,8 +95,8 @@ impl CatalogRepository for PostgresCatalogRepository {
         let mut tx = begin_org_tx(&self.pool, organization_id).await?;
 
         sqlx::query(
-            "INSERT INTO products (id, organization_id, category_id, name, description, is_active)
-             VALUES ($1, $2, $3, $4, $5, $6)",
+            "INSERT INTO products (id, organization_id, category_id, name, description, is_active, has_been_sold)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(detail.product.id)
         .bind(organization_id)
@@ -87,60 +104,17 @@ impl CatalogRepository for PostgresCatalogRepository {
         .bind(&detail.product.name)
         .bind(&detail.product.description)
         .bind(detail.product.is_active)
+        .bind(detail.product.has_been_sold)
         .execute(&mut *tx)
         .await
         .map_err(map_catalog_write_error)?;
 
         for variant in &detail.variants {
-            sqlx::query(
-                "INSERT INTO variants (id, organization_id, product_id, name, price_minor_units, sku, barcode, stockable, is_active)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-            )
-            .bind(variant.id)
-            .bind(organization_id)
-            .bind(variant.product_id)
-            .bind(&variant.name)
-            .bind(variant.price_minor_units)
-            .bind(&variant.sku)
-            .bind(&variant.barcode)
-            .bind(variant.stockable)
-            .bind(variant.is_active)
-            .execute(&mut *tx)
-            .await
-            .map_err(map_catalog_write_error)?;
+            insert_variant(&mut tx, organization_id, variant).await?;
         }
 
         for group_detail in &detail.modifier_groups {
-            let group = &group_detail.group;
-            sqlx::query(
-                "INSERT INTO modifier_groups (id, organization_id, product_id, name, required, min_selections, max_selections)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
-            )
-            .bind(group.id)
-            .bind(organization_id)
-            .bind(group.product_id)
-            .bind(&group.name)
-            .bind(group.required)
-            .bind(group.min_selections as i32)
-            .bind(group.max_selections as i32)
-            .execute(&mut *tx)
-            .await
-            .map_err(map_catalog_write_error)?;
-
-            for modifier in &group_detail.modifiers {
-                sqlx::query(
-                    "INSERT INTO modifiers (id, organization_id, modifier_group_id, name, price_delta_minor_units)
-                     VALUES ($1, $2, $3, $4, $5)",
-                )
-                .bind(modifier.id)
-                .bind(organization_id)
-                .bind(modifier.modifier_group_id)
-                .bind(&modifier.name)
-                .bind(modifier.price_delta_minor_units)
-                .execute(&mut *tx)
-                .await
-                .map_err(map_catalog_write_error)?;
-            }
+            insert_modifier_group(&mut tx, organization_id, group_detail).await?;
         }
 
         tx.commit().await.map_err(db_error)?;
@@ -153,15 +127,13 @@ impl CatalogRepository for PostgresCatalogRepository {
         product_id: Uuid,
     ) -> Result<Option<ProductDetail>, AppError> {
         let mut tx = begin_org_tx(&self.pool, organization_id).await?;
-        let product_row: Option<(Uuid, Uuid, Option<Uuid>, String, String, bool)> =
-            sqlx::query_as(
-                "SELECT id, organization_id, category_id, name, description, is_active
-                 FROM products WHERE id = $1",
-            )
-            .bind(product_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db_error)?;
+        let product_row: Option<ProductRow> = sqlx::query_as(&format!(
+            "SELECT {PRODUCT_COLUMNS} FROM products WHERE id = $1"
+        ))
+        .bind(product_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_error)?;
 
         let Some(product_row) = product_row else {
             tx.commit().await.map_err(db_error)?;
@@ -169,27 +141,16 @@ impl CatalogRepository for PostgresCatalogRepository {
         };
         let product = product_from_row(product_row);
 
-        let variant_rows: Vec<(
-            Uuid,
-            Uuid,
-            Uuid,
-            String,
-            i64,
-            Option<String>,
-            Option<String>,
-            bool,
-            bool,
-        )> = sqlx::query_as(
-            "SELECT id, organization_id, product_id, name, price_minor_units, sku, barcode, stockable, is_active
-             FROM variants WHERE product_id = $1 ORDER BY name",
-        )
+        let variant_rows: Vec<VariantRow> = sqlx::query_as(&format!(
+            "SELECT {VARIANT_COLUMNS} FROM variants WHERE product_id = $1 ORDER BY name"
+        ))
         .bind(product_id)
         .fetch_all(&mut *tx)
         .await
         .map_err(db_error)?;
         let variants = variant_rows.into_iter().map(variant_from_row).collect();
 
-        let group_rows: Vec<(Uuid, Uuid, Uuid, String, bool, i32, i32)> = sqlx::query_as(
+        let group_rows: Vec<GroupRow> = sqlx::query_as(
             "SELECT id, organization_id, product_id, name, required, min_selections, max_selections
              FROM modifier_groups WHERE product_id = $1 ORDER BY created_at",
         )
@@ -225,10 +186,9 @@ impl CatalogRepository for PostgresCatalogRepository {
 
     async fn list_products(&self, organization_id: Uuid) -> Result<Vec<Product>, AppError> {
         let mut tx = begin_org_tx(&self.pool, organization_id).await?;
-        let rows: Vec<(Uuid, Uuid, Option<Uuid>, String, String, bool)> = sqlx::query_as(
-            "SELECT id, organization_id, category_id, name, description, is_active
-             FROM products ORDER BY name",
-        )
+        let rows: Vec<ProductRow> = sqlx::query_as(&format!(
+            "SELECT {PRODUCT_COLUMNS} FROM products ORDER BY name"
+        ))
         .fetch_all(&mut *tx)
         .await
         .map_err(db_error)?;
@@ -242,22 +202,7 @@ impl CatalogRepository for PostgresCatalogRepository {
         variant: &Variant,
     ) -> Result<(), AppError> {
         let mut tx = begin_org_tx(&self.pool, organization_id).await?;
-        sqlx::query(
-            "INSERT INTO variants (id, organization_id, product_id, name, price_minor_units, sku, barcode, stockable, is_active)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-        )
-        .bind(variant.id)
-        .bind(organization_id)
-        .bind(variant.product_id)
-        .bind(&variant.name)
-        .bind(variant.price_minor_units)
-        .bind(&variant.sku)
-        .bind(&variant.barcode)
-        .bind(variant.stockable)
-        .bind(variant.is_active)
-        .execute(&mut *tx)
-        .await
-        .map_err(map_catalog_write_error)?;
+        insert_variant(&mut tx, organization_id, variant).await?;
         tx.commit().await.map_err(db_error)?;
         Ok(())
     }
@@ -268,14 +213,20 @@ impl CatalogRepository for PostgresCatalogRepository {
         product_id: Uuid,
     ) -> Result<Option<Product>, AppError> {
         let mut tx = begin_org_tx(&self.pool, organization_id).await?;
-        let row: Option<(Uuid, Uuid, Option<Uuid>, String, String, bool)> = sqlx::query_as(
-            "UPDATE products SET is_active = FALSE WHERE id = $1
-             RETURNING id, organization_id, category_id, name, description, is_active",
-        )
+        let row: Option<ProductRow> = sqlx::query_as(&format!(
+            "UPDATE products SET is_active = FALSE WHERE id = $1 RETURNING {PRODUCT_COLUMNS}"
+        ))
         .bind(product_id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(db_error)?;
+        if row.is_some() {
+            sqlx::query("UPDATE variants SET is_active = FALSE WHERE product_id = $1")
+                .bind(product_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_error)?;
+        }
         tx.commit().await.map_err(db_error)?;
         Ok(row.map(product_from_row))
     }
@@ -286,20 +237,9 @@ impl CatalogRepository for PostgresCatalogRepository {
         variant_id: Uuid,
     ) -> Result<Option<Variant>, AppError> {
         let mut tx = begin_org_tx(&self.pool, organization_id).await?;
-        let row: Option<(
-            Uuid,
-            Uuid,
-            Uuid,
-            String,
-            i64,
-            Option<String>,
-            Option<String>,
-            bool,
-            bool,
-        )> = sqlx::query_as(
-            "UPDATE variants SET is_active = FALSE WHERE id = $1
-             RETURNING id, organization_id, product_id, name, price_minor_units, sku, barcode, stockable, is_active",
-        )
+        let row: Option<VariantRow> = sqlx::query_as(&format!(
+            "UPDATE variants SET is_active = FALSE WHERE id = $1 RETURNING {VARIANT_COLUMNS}"
+        ))
         .bind(variant_id)
         .fetch_optional(&mut *tx)
         .await
@@ -315,35 +255,11 @@ impl CatalogRepository for PostgresCatalogRepository {
         modifiers: &[Modifier],
     ) -> Result<(), AppError> {
         let mut tx = begin_org_tx(&self.pool, organization_id).await?;
-        sqlx::query(
-            "INSERT INTO modifier_groups (id, organization_id, product_id, name, required, min_selections, max_selections)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
-        )
-        .bind(group.id)
-        .bind(organization_id)
-        .bind(group.product_id)
-        .bind(&group.name)
-        .bind(group.required)
-        .bind(group.min_selections as i32)
-        .bind(group.max_selections as i32)
-        .execute(&mut *tx)
-        .await
-        .map_err(map_catalog_write_error)?;
-
-        for modifier in modifiers {
-            sqlx::query(
-                "INSERT INTO modifiers (id, organization_id, modifier_group_id, name, price_delta_minor_units)
-                 VALUES ($1, $2, $3, $4, $5)",
-            )
-            .bind(modifier.id)
-            .bind(organization_id)
-            .bind(modifier.modifier_group_id)
-            .bind(&modifier.name)
-            .bind(modifier.price_delta_minor_units)
-            .execute(&mut *tx)
-            .await
-            .map_err(map_catalog_write_error)?;
-        }
+        let detail = ModifierGroupDetail {
+            group: group.clone(),
+            modifiers: modifiers.to_vec(),
+        };
+        insert_modifier_group(&mut tx, organization_id, &detail).await?;
         tx.commit().await.map_err(db_error)?;
         Ok(())
     }
@@ -354,7 +270,7 @@ impl CatalogRepository for PostgresCatalogRepository {
         group_id: Uuid,
     ) -> Result<Option<ModifierGroup>, AppError> {
         let mut tx = begin_org_tx(&self.pool, organization_id).await?;
-        let row: Option<(Uuid, Uuid, Uuid, String, bool, i32, i32)> = sqlx::query_as(
+        let row: Option<GroupRow> = sqlx::query_as(
             "SELECT id, organization_id, product_id, name, required, min_selections, max_selections
              FROM modifier_groups WHERE id = $1",
         )
@@ -372,21 +288,159 @@ impl CatalogRepository for PostgresCatalogRepository {
         modifier: &Modifier,
     ) -> Result<(), AppError> {
         let mut tx = begin_org_tx(&self.pool, organization_id).await?;
-        sqlx::query(
-            "INSERT INTO modifiers (id, organization_id, modifier_group_id, name, price_delta_minor_units)
-             VALUES ($1, $2, $3, $4, $5)",
-        )
-        .bind(modifier.id)
-        .bind(organization_id)
-        .bind(modifier.modifier_group_id)
-        .bind(&modifier.name)
-        .bind(modifier.price_delta_minor_units)
-        .execute(&mut *tx)
-        .await
-        .map_err(map_catalog_write_error)?;
+        insert_modifier(&mut tx, organization_id, modifier).await?;
         tx.commit().await.map_err(db_error)?;
         Ok(())
     }
+
+    async fn delete_product(
+        &self,
+        organization_id: Uuid,
+        product_id: Uuid,
+    ) -> Result<bool, AppError> {
+        let mut tx = begin_org_tx(&self.pool, organization_id).await?;
+        let product: Option<(bool,)> =
+            sqlx::query_as("SELECT has_been_sold FROM products WHERE id = $1")
+                .bind(product_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db_error)?;
+        let Some((product_sold,)) = product else {
+            tx.commit().await.map_err(db_error)?;
+            return Ok(false);
+        };
+        if product_sold {
+            return Err(AppError::Conflict(
+                "product has been sold; deactivate it instead".into(),
+            ));
+        }
+        let sold_variant: Option<(bool,)> = sqlx::query_as(
+            "SELECT TRUE FROM variants WHERE product_id = $1 AND has_been_sold = TRUE LIMIT 1",
+        )
+        .bind(product_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        if sold_variant.is_some() {
+            return Err(AppError::Conflict(
+                "product has sold variants; deactivate it instead".into(),
+            ));
+        }
+        sqlx::query("DELETE FROM variants WHERE product_id = $1")
+            .bind(product_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+        sqlx::query("DELETE FROM products WHERE id = $1")
+            .bind(product_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+        tx.commit().await.map_err(db_error)?;
+        Ok(true)
+    }
+
+    async fn delete_variant(
+        &self,
+        organization_id: Uuid,
+        variant_id: Uuid,
+    ) -> Result<bool, AppError> {
+        let mut tx = begin_org_tx(&self.pool, organization_id).await?;
+        let variant: Option<(bool,)> =
+            sqlx::query_as("SELECT has_been_sold FROM variants WHERE id = $1")
+                .bind(variant_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db_error)?;
+        let Some((variant_sold,)) = variant else {
+            tx.commit().await.map_err(db_error)?;
+            return Ok(false);
+        };
+        if variant_sold {
+            return Err(AppError::Conflict(
+                "variant has been sold; deactivate it instead".into(),
+            ));
+        }
+        sqlx::query("DELETE FROM variants WHERE id = $1")
+            .bind(variant_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+        tx.commit().await.map_err(db_error)?;
+        Ok(true)
+    }
+}
+
+async fn insert_variant(
+    tx: &mut Transaction<'_, Postgres>,
+    organization_id: Uuid,
+    variant: &Variant,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT INTO variants (id, organization_id, product_id, name, price_minor_units, sku, barcode, stockable, is_active, has_been_sold)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+    )
+    .bind(variant.id)
+    .bind(organization_id)
+    .bind(variant.product_id)
+    .bind(&variant.name)
+    .bind(variant.price_minor_units)
+    .bind(&variant.sku)
+    .bind(&variant.barcode)
+    .bind(variant.stockable)
+    .bind(variant.is_active)
+    .bind(variant.has_been_sold)
+    .execute(&mut **tx)
+    .await
+    .map_err(map_catalog_write_error)?;
+    Ok(())
+}
+
+async fn insert_modifier(
+    tx: &mut Transaction<'_, Postgres>,
+    organization_id: Uuid,
+    modifier: &Modifier,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT INTO modifiers (id, organization_id, modifier_group_id, name, price_delta_minor_units)
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(modifier.id)
+    .bind(organization_id)
+    .bind(modifier.modifier_group_id)
+    .bind(&modifier.name)
+    .bind(modifier.price_delta_minor_units)
+    .execute(&mut **tx)
+    .await
+    .map_err(map_catalog_write_error)?;
+    Ok(())
+}
+
+async fn insert_modifier_group(
+    tx: &mut Transaction<'_, Postgres>,
+    organization_id: Uuid,
+    detail: &ModifierGroupDetail,
+) -> Result<(), AppError> {
+    let group = &detail.group;
+    sqlx::query(
+        "INSERT INTO modifier_groups (id, organization_id, product_id, name, required, min_selections, max_selections)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(group.id)
+    .bind(organization_id)
+    .bind(group.product_id)
+    .bind(&group.name)
+    .bind(group.required)
+    .bind(group.min_selections as i32)
+    .bind(group.max_selections as i32)
+    .execute(&mut **tx)
+    .await
+    .map_err(map_catalog_write_error)?;
+
+    for modifier in &detail.modifiers {
+        insert_modifier(tx, organization_id, modifier).await?;
+    }
+    Ok(())
 }
 
 fn category_from_row((id, organization_id, name): (Uuid, Uuid, String)) -> Category {
@@ -398,14 +452,7 @@ fn category_from_row((id, organization_id, name): (Uuid, Uuid, String)) -> Categ
 }
 
 fn product_from_row(
-    (id, organization_id, category_id, name, description, is_active): (
-        Uuid,
-        Uuid,
-        Option<Uuid>,
-        String,
-        String,
-        bool,
-    ),
+    (id, organization_id, category_id, name, description, is_active, has_been_sold): ProductRow,
 ) -> Product {
     Product {
         id,
@@ -414,6 +461,7 @@ fn product_from_row(
         name,
         description,
         is_active,
+        has_been_sold,
     }
 }
 
@@ -428,17 +476,8 @@ fn variant_from_row(
         barcode,
         stockable,
         is_active,
-    ): (
-        Uuid,
-        Uuid,
-        Uuid,
-        String,
-        i64,
-        Option<String>,
-        Option<String>,
-        bool,
-        bool,
-    ),
+        has_been_sold,
+    ): VariantRow,
 ) -> Variant {
     Variant {
         id,
@@ -450,19 +489,12 @@ fn variant_from_row(
         barcode,
         stockable,
         is_active,
+        has_been_sold,
     }
 }
 
 fn modifier_group_from_row(
-    (id, organization_id, product_id, name, required, min_selections, max_selections): (
-        Uuid,
-        Uuid,
-        Uuid,
-        String,
-        bool,
-        i32,
-        i32,
-    ),
+    (id, organization_id, product_id, name, required, min_selections, max_selections): GroupRow,
 ) -> ModifierGroup {
     ModifierGroup {
         id,
@@ -497,9 +529,6 @@ fn map_catalog_write_error(err: sqlx::Error) -> AppError {
     if let sqlx::Error::Database(database_error) = &err {
         if database_error.code().as_deref() == Some("23505") {
             return match database_error.constraint() {
-                Some("categories_org_name_unique") => {
-                    AppError::Conflict("category name already exists".into())
-                }
                 Some("variants_org_sku_unique") => {
                     AppError::Conflict("SKU already exists in this organization".into())
                 }

@@ -88,6 +88,7 @@ pub async fn create_product(
         name,
         description: command.description.trim().to_string(),
         is_active: true,
+        has_been_sold: false,
     };
 
     let variant_commands = if command.variants.is_empty() {
@@ -149,9 +150,13 @@ pub async fn add_variant(
     product_id: Uuid,
     command: CreateVariantCommand,
 ) -> Result<Variant, AppError> {
-    repo.find_product_detail(organization_id, product_id)
+    let detail = repo
+        .find_product_detail(organization_id, product_id)
         .await?
         .ok_or_else(|| AppError::NotFound("product not found".into()))?;
+    if !detail.product.is_active {
+        return Err(AppError::BadRequest("product is inactive".into()));
+    }
     let variant = build_variant(organization_id, product_id, &command)?;
     repo.add_variant(organization_id, &variant).await?;
     Ok(variant)
@@ -163,9 +168,13 @@ pub async fn add_modifier_group(
     product_id: Uuid,
     command: CreateModifierGroupCommand,
 ) -> Result<ModifierGroupDetail, AppError> {
-    repo.find_product_detail(organization_id, product_id)
+    let product_detail = repo
+        .find_product_detail(organization_id, product_id)
         .await?
         .ok_or_else(|| AppError::NotFound("product not found".into()))?;
+    if !product_detail.product.is_active {
+        return Err(AppError::BadRequest("product is inactive".into()));
+    }
     let detail = build_modifier_group(organization_id, product_id, &command)?;
     repo.add_modifier_group(organization_id, &detail.group, &detail.modifiers)
         .await?;
@@ -213,6 +222,32 @@ pub async fn deactivate_variant(
         .ok_or_else(|| AppError::NotFound("variant not found".into()))
 }
 
+/// Truly delete a Product only if it has never been sold; sold Products must
+/// be deactivated instead to keep history intact.
+pub async fn delete_product(
+    repo: &dyn CatalogRepository,
+    organization_id: Uuid,
+    product_id: Uuid,
+) -> Result<(), AppError> {
+    if repo.delete_product(organization_id, product_id).await? {
+        Ok(())
+    } else {
+        Err(AppError::NotFound("product not found".into()))
+    }
+}
+
+pub async fn delete_variant(
+    repo: &dyn CatalogRepository,
+    organization_id: Uuid,
+    variant_id: Uuid,
+) -> Result<(), AppError> {
+    if repo.delete_variant(organization_id, variant_id).await? {
+        Ok(())
+    } else {
+        Err(AppError::NotFound("variant not found".into()))
+    }
+}
+
 fn required_text(value: &str, field: &str) -> Result<String, AppError> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
@@ -233,11 +268,8 @@ fn build_variant(
     product_id: Uuid,
     command: &CreateVariantCommand,
 ) -> Result<Variant, AppError> {
-    if command.price_minor_units < 0 {
-        return Err(AppError::BadRequest(
-            "variant price must not be negative".into(),
-        ));
-    }
+    Variant::validate_price_minor_units(command.price_minor_units)
+        .map_err(|message| AppError::BadRequest(message.to_string()))?;
     let name = match &command.name {
         Some(name) if !name.trim().is_empty() => name.trim().to_string(),
         _ => "Default".to_string(),
@@ -252,6 +284,7 @@ fn build_variant(
         barcode: optional_text(command.barcode.clone()),
         stockable: command.stockable,
         is_active: true,
+        has_been_sold: false,
     })
 }
 
@@ -283,21 +316,12 @@ fn build_modifier_group(
     command: &CreateModifierGroupCommand,
 ) -> Result<ModifierGroupDetail, AppError> {
     let name = required_text(&command.name, "modifier group name")?;
-    if command.max_selections == 0 {
-        return Err(AppError::BadRequest(
-            "max_selections must be at least 1".into(),
-        ));
-    }
-    if command.min_selections > command.max_selections {
-        return Err(AppError::BadRequest(
-            "min_selections must not exceed max_selections".into(),
-        ));
-    }
-    if command.required && command.min_selections == 0 {
-        return Err(AppError::BadRequest(
-            "required modifier group must have min_selections >= 1".into(),
-        ));
-    }
+    ModifierGroup::validate_selection_rules(
+        command.required,
+        command.min_selections,
+        command.max_selections,
+    )
+    .map_err(|message| AppError::BadRequest(message.to_string()))?;
 
     let group = ModifierGroup {
         id: Uuid::new_v4(),

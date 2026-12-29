@@ -39,7 +39,11 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/products/{product_id}",
-            get(handlers::get_product).delete(handlers::deactivate_product),
+            get(handlers::get_product).delete(handlers::delete_product),
+        )
+        .route(
+            "/api/v1/products/{product_id}/deactivate",
+            post(handlers::deactivate_product),
         )
         .route(
             "/api/v1/products/{product_id}/variants",
@@ -55,7 +59,11 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/variants/{variant_id}",
-            axum::routing::delete(handlers::deactivate_variant),
+            axum::routing::delete(handlers::delete_variant),
+        )
+        .route(
+            "/api/v1/variants/{variant_id}/deactivate",
+            post(handlers::deactivate_variant),
         )
         .route_layer(middleware::from_fn_with_state(state.clone(), require_auth))
         .with_state(state.clone());

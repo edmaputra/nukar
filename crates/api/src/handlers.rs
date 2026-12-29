@@ -347,16 +347,6 @@ pub struct ModifierDto {
 }
 
 #[derive(Debug, Serialize)]
-pub struct ModifierGroupDto {
-    pub id: Uuid,
-    pub product_id: Uuid,
-    pub name: String,
-    pub required: bool,
-    pub min_selections: u32,
-    pub max_selections: u32,
-}
-
-#[derive(Debug, Serialize)]
 pub struct ModifierGroupDetailDto {
     pub id: Uuid,
     pub product_id: Uuid,
@@ -408,8 +398,7 @@ pub async fn list_categories(
     State(state): State<AppState>,
     Extension(access): Extension<EffectiveAccess>,
 ) -> Result<Json<Vec<CategoryDto>>, ApiError> {
-    access.require_permission(PERMISSION_CATALOG_READ)?;
-    let organization_id = require_organization(&access)?;
+    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_READ)?;
     let categories = catalog::list_categories(state.catalog.as_ref(), organization_id).await?;
     Ok(Json(categories.into_iter().map(category_dto).collect()))
 }
@@ -419,8 +408,7 @@ pub async fn create_category(
     Extension(access): Extension<EffectiveAccess>,
     Json(payload): Json<CreateCategoryPayload>,
 ) -> Result<(StatusCode, Json<CategoryDto>), ApiError> {
-    access.require_permission(PERMISSION_CATALOG_MANAGE)?;
-    let organization_id = require_organization(&access)?;
+    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_MANAGE)?;
     let category =
         catalog::create_category(state.catalog.as_ref(), organization_id, payload.name).await?;
     Ok((StatusCode::CREATED, Json(category_dto(category))))
@@ -430,8 +418,7 @@ pub async fn list_products(
     State(state): State<AppState>,
     Extension(access): Extension<EffectiveAccess>,
 ) -> Result<Json<Vec<ProductDto>>, ApiError> {
-    access.require_permission(PERMISSION_CATALOG_READ)?;
-    let organization_id = require_organization(&access)?;
+    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_READ)?;
     let products = catalog::list_products(state.catalog.as_ref(), organization_id).await?;
     Ok(Json(products.into_iter().map(product_dto).collect()))
 }
@@ -441,8 +428,7 @@ pub async fn create_product(
     Extension(access): Extension<EffectiveAccess>,
     Json(payload): Json<CreateProductPayload>,
 ) -> Result<(StatusCode, Json<ProductDetailDto>), ApiError> {
-    access.require_permission(PERMISSION_CATALOG_MANAGE)?;
-    let organization_id = require_organization(&access)?;
+    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_MANAGE)?;
 
     let command = CreateProductCommand {
         name: payload.name,
@@ -473,8 +459,7 @@ pub async fn get_product(
     Extension(access): Extension<EffectiveAccess>,
     Path(product_id): Path<Uuid>,
 ) -> Result<Json<ProductDetailDto>, ApiError> {
-    access.require_permission(PERMISSION_CATALOG_READ)?;
-    let organization_id = require_organization(&access)?;
+    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_READ)?;
     let detail =
         catalog::get_product(state.catalog.as_ref(), organization_id, product_id).await?;
     Ok(Json(product_detail_dto(detail)))
@@ -486,8 +471,7 @@ pub async fn add_variant(
     Path(product_id): Path<Uuid>,
     Json(payload): Json<CreateVariantPayload>,
 ) -> Result<(StatusCode, Json<VariantDto>), ApiError> {
-    access.require_permission(PERMISSION_CATALOG_MANAGE)?;
-    let organization_id = require_organization(&access)?;
+    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_MANAGE)?;
     let variant = catalog::add_variant(
         state.catalog.as_ref(),
         organization_id,
@@ -504,8 +488,7 @@ pub async fn add_modifier_group(
     Path(product_id): Path<Uuid>,
     Json(payload): Json<CreateModifierGroupPayload>,
 ) -> Result<(StatusCode, Json<ModifierGroupDetailDto>), ApiError> {
-    access.require_permission(PERMISSION_CATALOG_MANAGE)?;
-    let organization_id = require_organization(&access)?;
+    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_MANAGE)?;
     let detail = catalog::add_modifier_group(
         state.catalog.as_ref(),
         organization_id,
@@ -522,8 +505,7 @@ pub async fn add_modifier(
     Path(group_id): Path<Uuid>,
     Json(payload): Json<CreateModifierPayload>,
 ) -> Result<(StatusCode, Json<ModifierDto>), ApiError> {
-    access.require_permission(PERMISSION_CATALOG_MANAGE)?;
-    let organization_id = require_organization(&access)?;
+    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_MANAGE)?;
     let modifier = catalog::add_modifier(
         state.catalog.as_ref(),
         organization_id,
@@ -542,8 +524,7 @@ pub async fn deactivate_product(
     Extension(access): Extension<EffectiveAccess>,
     Path(product_id): Path<Uuid>,
 ) -> Result<Json<ProductDto>, ApiError> {
-    access.require_permission(PERMISSION_CATALOG_MANAGE)?;
-    let organization_id = require_organization(&access)?;
+    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_MANAGE)?;
     let product =
         catalog::deactivate_product(state.catalog.as_ref(), organization_id, product_id).await?;
     Ok(Json(product_dto(product)))
@@ -554,17 +535,44 @@ pub async fn deactivate_variant(
     Extension(access): Extension<EffectiveAccess>,
     Path(variant_id): Path<Uuid>,
 ) -> Result<Json<VariantDto>, ApiError> {
-    access.require_permission(PERMISSION_CATALOG_MANAGE)?;
-    let organization_id = require_organization(&access)?;
+    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_MANAGE)?;
     let variant =
         catalog::deactivate_variant(state.catalog.as_ref(), organization_id, variant_id).await?;
     Ok(Json(variant_dto(variant)))
+}
+
+pub async fn delete_product(
+    State(state): State<AppState>,
+    Extension(access): Extension<EffectiveAccess>,
+    Path(product_id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_MANAGE)?;
+    catalog::delete_product(state.catalog.as_ref(), organization_id, product_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn delete_variant(
+    State(state): State<AppState>,
+    Extension(access): Extension<EffectiveAccess>,
+    Path(variant_id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_MANAGE)?;
+    catalog::delete_variant(state.catalog.as_ref(), organization_id, variant_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 fn require_organization(access: &EffectiveAccess) -> Result<Uuid, AppError> {
     access
         .active_organization_id
         .ok_or_else(|| AppError::Forbidden("no active organization".into()))
+}
+
+fn require_catalog_scope(
+    access: &EffectiveAccess,
+    permission: &str,
+) -> Result<Uuid, ApiError> {
+    access.require_permission(permission)?;
+    Ok(require_organization(access)?)
 }
 
 fn variant_command_from_payload(payload: CreateVariantPayload) -> CreateVariantCommand {
