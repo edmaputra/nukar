@@ -43,6 +43,7 @@ impl Role {
                 "store:manage",
                 "user:manage",
                 "catalog:manage",
+                "catalog:read",
                 "shift:manage",
                 "order:create",
                 "order:void",

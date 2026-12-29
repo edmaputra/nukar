@@ -1,3 +1,4 @@
+pub mod catalog;
 pub mod organization;
 pub mod store;
 pub mod user;

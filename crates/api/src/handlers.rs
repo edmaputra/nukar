@@ -8,12 +8,20 @@ use uuid::Uuid;
 
 use nukar_application::authentication::{self, AuthSession, LoginCommand};
 use nukar_application::authorization::{
-    PERMISSION_PLATFORM_MANAGE, PERMISSION_PLATFORM_READ,
+    PERMISSION_CATALOG_MANAGE, PERMISSION_CATALOG_READ, PERMISSION_PLATFORM_MANAGE,
+    PERMISSION_PLATFORM_READ,
+};
+use nukar_application::catalog::{
+    self, CreateModifierCommand, CreateModifierGroupCommand, CreateProductCommand,
+    CreateVariantCommand,
 };
 use nukar_application::onboarding::{self, OnboardOrganizationCommand};
 use nukar_application::ports::{
-    EffectiveAccess, OrganizationProfile, ScopeSnapshot, ScopedContext,
+    EffectiveAccess, ModifierGroupDetail, OrganizationProfile, ProductDetail, ScopeSnapshot,
+    ScopedContext,
 };
+use nukar_common::AppError;
+use nukar_domain::catalog::{Category, Modifier, Product, Variant};
 
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -276,5 +284,381 @@ fn profile_dto(profile: OrganizationProfile) -> OrganizationProfileDto {
         is_active: profile.is_active,
         store_count: profile.store_count,
         created_at: profile.created_at,
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateCategoryPayload {
+    pub name: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CategoryDto {
+    pub id: Uuid,
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateVariantPayload {
+    pub name: Option<String>,
+    pub price_minor_units: i64,
+    pub sku: Option<String>,
+    pub barcode: Option<String>,
+    #[serde(default)]
+    pub stockable: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct VariantDto {
+    pub id: Uuid,
+    pub product_id: Uuid,
+    pub name: String,
+    pub price_minor_units: i64,
+    pub sku: Option<String>,
+    pub barcode: Option<String>,
+    pub stockable: bool,
+    pub is_active: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateModifierPayload {
+    pub name: String,
+    pub price_delta_minor_units: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateModifierGroupPayload {
+    pub name: String,
+    #[serde(default)]
+    pub required: bool,
+    #[serde(default)]
+    pub min_selections: u32,
+    pub max_selections: u32,
+    #[serde(default)]
+    pub modifiers: Vec<CreateModifierPayload>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ModifierDto {
+    pub id: Uuid,
+    pub modifier_group_id: Uuid,
+    pub name: String,
+    pub price_delta_minor_units: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ModifierGroupDto {
+    pub id: Uuid,
+    pub product_id: Uuid,
+    pub name: String,
+    pub required: bool,
+    pub min_selections: u32,
+    pub max_selections: u32,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ModifierGroupDetailDto {
+    pub id: Uuid,
+    pub product_id: Uuid,
+    pub name: String,
+    pub required: bool,
+    pub min_selections: u32,
+    pub max_selections: u32,
+    pub modifiers: Vec<ModifierDto>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateProductPayload {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    pub category_id: Option<Uuid>,
+    pub default_price_minor_units: Option<i64>,
+    pub default_sku: Option<String>,
+    pub default_barcode: Option<String>,
+    #[serde(default)]
+    pub default_stockable: bool,
+    #[serde(default)]
+    pub variants: Vec<CreateVariantPayload>,
+    #[serde(default)]
+    pub modifier_groups: Vec<CreateModifierGroupPayload>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ProductDto {
+    pub id: Uuid,
+    pub name: String,
+    pub description: String,
+    pub category_id: Option<Uuid>,
+    pub is_active: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ProductDetailDto {
+    pub id: Uuid,
+    pub name: String,
+    pub description: String,
+    pub category_id: Option<Uuid>,
+    pub is_active: bool,
+    pub variants: Vec<VariantDto>,
+    pub modifier_groups: Vec<ModifierGroupDetailDto>,
+}
+
+pub async fn list_categories(
+    State(state): State<AppState>,
+    Extension(access): Extension<EffectiveAccess>,
+) -> Result<Json<Vec<CategoryDto>>, ApiError> {
+    access.require_permission(PERMISSION_CATALOG_READ)?;
+    let organization_id = require_organization(&access)?;
+    let categories = catalog::list_categories(state.catalog.as_ref(), organization_id).await?;
+    Ok(Json(categories.into_iter().map(category_dto).collect()))
+}
+
+pub async fn create_category(
+    State(state): State<AppState>,
+    Extension(access): Extension<EffectiveAccess>,
+    Json(payload): Json<CreateCategoryPayload>,
+) -> Result<(StatusCode, Json<CategoryDto>), ApiError> {
+    access.require_permission(PERMISSION_CATALOG_MANAGE)?;
+    let organization_id = require_organization(&access)?;
+    let category =
+        catalog::create_category(state.catalog.as_ref(), organization_id, payload.name).await?;
+    Ok((StatusCode::CREATED, Json(category_dto(category))))
+}
+
+pub async fn list_products(
+    State(state): State<AppState>,
+    Extension(access): Extension<EffectiveAccess>,
+) -> Result<Json<Vec<ProductDto>>, ApiError> {
+    access.require_permission(PERMISSION_CATALOG_READ)?;
+    let organization_id = require_organization(&access)?;
+    let products = catalog::list_products(state.catalog.as_ref(), organization_id).await?;
+    Ok(Json(products.into_iter().map(product_dto).collect()))
+}
+
+pub async fn create_product(
+    State(state): State<AppState>,
+    Extension(access): Extension<EffectiveAccess>,
+    Json(payload): Json<CreateProductPayload>,
+) -> Result<(StatusCode, Json<ProductDetailDto>), ApiError> {
+    access.require_permission(PERMISSION_CATALOG_MANAGE)?;
+    let organization_id = require_organization(&access)?;
+
+    let command = CreateProductCommand {
+        name: payload.name,
+        description: payload.description,
+        category_id: payload.category_id,
+        default_price_minor_units: payload.default_price_minor_units,
+        default_sku: payload.default_sku,
+        default_barcode: payload.default_barcode,
+        default_stockable: payload.default_stockable,
+        variants: payload
+            .variants
+            .into_iter()
+            .map(variant_command_from_payload)
+            .collect(),
+        modifier_groups: payload
+            .modifier_groups
+            .into_iter()
+            .map(modifier_group_command_from_payload)
+            .collect(),
+    };
+
+    let detail = catalog::create_product(state.catalog.as_ref(), organization_id, command).await?;
+    Ok((StatusCode::CREATED, Json(product_detail_dto(detail))))
+}
+
+pub async fn get_product(
+    State(state): State<AppState>,
+    Extension(access): Extension<EffectiveAccess>,
+    Path(product_id): Path<Uuid>,
+) -> Result<Json<ProductDetailDto>, ApiError> {
+    access.require_permission(PERMISSION_CATALOG_READ)?;
+    let organization_id = require_organization(&access)?;
+    let detail =
+        catalog::get_product(state.catalog.as_ref(), organization_id, product_id).await?;
+    Ok(Json(product_detail_dto(detail)))
+}
+
+pub async fn add_variant(
+    State(state): State<AppState>,
+    Extension(access): Extension<EffectiveAccess>,
+    Path(product_id): Path<Uuid>,
+    Json(payload): Json<CreateVariantPayload>,
+) -> Result<(StatusCode, Json<VariantDto>), ApiError> {
+    access.require_permission(PERMISSION_CATALOG_MANAGE)?;
+    let organization_id = require_organization(&access)?;
+    let variant = catalog::add_variant(
+        state.catalog.as_ref(),
+        organization_id,
+        product_id,
+        variant_command_from_payload(payload),
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(variant_dto(variant))))
+}
+
+pub async fn add_modifier_group(
+    State(state): State<AppState>,
+    Extension(access): Extension<EffectiveAccess>,
+    Path(product_id): Path<Uuid>,
+    Json(payload): Json<CreateModifierGroupPayload>,
+) -> Result<(StatusCode, Json<ModifierGroupDetailDto>), ApiError> {
+    access.require_permission(PERMISSION_CATALOG_MANAGE)?;
+    let organization_id = require_organization(&access)?;
+    let detail = catalog::add_modifier_group(
+        state.catalog.as_ref(),
+        organization_id,
+        product_id,
+        modifier_group_command_from_payload(payload),
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(modifier_group_detail_dto(detail))))
+}
+
+pub async fn add_modifier(
+    State(state): State<AppState>,
+    Extension(access): Extension<EffectiveAccess>,
+    Path(group_id): Path<Uuid>,
+    Json(payload): Json<CreateModifierPayload>,
+) -> Result<(StatusCode, Json<ModifierDto>), ApiError> {
+    access.require_permission(PERMISSION_CATALOG_MANAGE)?;
+    let organization_id = require_organization(&access)?;
+    let modifier = catalog::add_modifier(
+        state.catalog.as_ref(),
+        organization_id,
+        group_id,
+        CreateModifierCommand {
+            name: payload.name,
+            price_delta_minor_units: payload.price_delta_minor_units,
+        },
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(modifier_dto(modifier))))
+}
+
+pub async fn deactivate_product(
+    State(state): State<AppState>,
+    Extension(access): Extension<EffectiveAccess>,
+    Path(product_id): Path<Uuid>,
+) -> Result<Json<ProductDto>, ApiError> {
+    access.require_permission(PERMISSION_CATALOG_MANAGE)?;
+    let organization_id = require_organization(&access)?;
+    let product =
+        catalog::deactivate_product(state.catalog.as_ref(), organization_id, product_id).await?;
+    Ok(Json(product_dto(product)))
+}
+
+pub async fn deactivate_variant(
+    State(state): State<AppState>,
+    Extension(access): Extension<EffectiveAccess>,
+    Path(variant_id): Path<Uuid>,
+) -> Result<Json<VariantDto>, ApiError> {
+    access.require_permission(PERMISSION_CATALOG_MANAGE)?;
+    let organization_id = require_organization(&access)?;
+    let variant =
+        catalog::deactivate_variant(state.catalog.as_ref(), organization_id, variant_id).await?;
+    Ok(Json(variant_dto(variant)))
+}
+
+fn require_organization(access: &EffectiveAccess) -> Result<Uuid, AppError> {
+    access
+        .active_organization_id
+        .ok_or_else(|| AppError::Forbidden("no active organization".into()))
+}
+
+fn variant_command_from_payload(payload: CreateVariantPayload) -> CreateVariantCommand {
+    CreateVariantCommand {
+        name: payload.name,
+        price_minor_units: payload.price_minor_units,
+        sku: payload.sku,
+        barcode: payload.barcode,
+        stockable: payload.stockable,
+    }
+}
+
+fn modifier_group_command_from_payload(
+    payload: CreateModifierGroupPayload,
+) -> CreateModifierGroupCommand {
+    CreateModifierGroupCommand {
+        name: payload.name,
+        required: payload.required,
+        min_selections: payload.min_selections,
+        max_selections: payload.max_selections,
+        modifiers: payload
+            .modifiers
+            .into_iter()
+            .map(|modifier| CreateModifierCommand {
+                name: modifier.name,
+                price_delta_minor_units: modifier.price_delta_minor_units,
+            })
+            .collect(),
+    }
+}
+
+fn category_dto(category: Category) -> CategoryDto {
+    CategoryDto {
+        id: category.id,
+        name: category.name,
+    }
+}
+
+fn product_dto(product: Product) -> ProductDto {
+    ProductDto {
+        id: product.id,
+        name: product.name,
+        description: product.description,
+        category_id: product.category_id,
+        is_active: product.is_active,
+    }
+}
+
+fn variant_dto(variant: Variant) -> VariantDto {
+    VariantDto {
+        id: variant.id,
+        product_id: variant.product_id,
+        name: variant.name,
+        price_minor_units: variant.price_minor_units,
+        sku: variant.sku,
+        barcode: variant.barcode,
+        stockable: variant.stockable,
+        is_active: variant.is_active,
+    }
+}
+
+fn modifier_dto(modifier: Modifier) -> ModifierDto {
+    ModifierDto {
+        id: modifier.id,
+        modifier_group_id: modifier.modifier_group_id,
+        name: modifier.name,
+        price_delta_minor_units: modifier.price_delta_minor_units,
+    }
+}
+
+fn modifier_group_detail_dto(detail: ModifierGroupDetail) -> ModifierGroupDetailDto {
+    ModifierGroupDetailDto {
+        id: detail.group.id,
+        product_id: detail.group.product_id,
+        name: detail.group.name,
+        required: detail.group.required,
+        min_selections: detail.group.min_selections,
+        max_selections: detail.group.max_selections,
+        modifiers: detail.modifiers.into_iter().map(modifier_dto).collect(),
+    }
+}
+
+fn product_detail_dto(detail: ProductDetail) -> ProductDetailDto {
+    ProductDetailDto {
+        id: detail.product.id,
+        name: detail.product.name,
+        description: detail.product.description,
+        category_id: detail.product.category_id,
+        is_active: detail.product.is_active,
+        variants: detail.variants.into_iter().map(variant_dto).collect(),
+        modifier_groups: detail
+            .modifier_groups
+            .into_iter()
+            .map(modifier_group_detail_dto)
+            .collect(),
     }
 }
