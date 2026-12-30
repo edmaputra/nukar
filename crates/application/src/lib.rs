@@ -4,6 +4,7 @@ pub mod catalog;
 pub mod membership;
 pub mod onboarding;
 pub mod ports;
+pub mod shift;
 pub mod use_cases;
 
 /// Canonical email normalization for login and onboarding.

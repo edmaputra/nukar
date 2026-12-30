@@ -1,0 +1,2 @@
+DROP TABLE IF EXISTS shifts;
+ALTER TABLE stores DROP CONSTRAINT IF EXISTS stores_org_id_unique;
