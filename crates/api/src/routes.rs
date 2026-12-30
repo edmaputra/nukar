@@ -29,6 +29,42 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/platform/organizations/{organization_id}/suspend",
             post(handlers::suspend_organization),
         )
+        .route(
+            "/api/v1/categories",
+            get(handlers::list_categories).post(handlers::create_category),
+        )
+        .route(
+            "/api/v1/products",
+            get(handlers::list_products).post(handlers::create_product),
+        )
+        .route(
+            "/api/v1/products/{product_id}",
+            get(handlers::get_product).delete(handlers::delete_product),
+        )
+        .route(
+            "/api/v1/products/{product_id}/deactivate",
+            post(handlers::deactivate_product),
+        )
+        .route(
+            "/api/v1/products/{product_id}/variants",
+            post(handlers::add_variant),
+        )
+        .route(
+            "/api/v1/products/{product_id}/modifier-groups",
+            post(handlers::add_modifier_group),
+        )
+        .route(
+            "/api/v1/modifier-groups/{group_id}/modifiers",
+            post(handlers::add_modifier),
+        )
+        .route(
+            "/api/v1/variants/{variant_id}",
+            axum::routing::delete(handlers::delete_variant),
+        )
+        .route(
+            "/api/v1/variants/{variant_id}/deactivate",
+            post(handlers::deactivate_variant),
+        )
         .route_layer(middleware::from_fn_with_state(state.clone(), require_auth))
         .with_state(state.clone());
 

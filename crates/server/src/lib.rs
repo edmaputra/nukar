@@ -6,7 +6,8 @@ use sqlx::PgPool;
 use nukar_api::state::AppState;
 use nukar_infrastructure::auth::{BcryptPasswordHasher, JwtTokenService};
 use nukar_infrastructure::persistence::postgres::{
-    PostgresIdentityRepository, PostgresPlatformRepository, PostgresRlsContextFactory,
+    PostgresCatalogRepository, PostgresIdentityRepository, PostgresPlatformRepository,
+    PostgresRlsContextFactory,
 };
 
 /// Compose the HTTP application from concrete infrastructure adapters.
@@ -17,7 +18,8 @@ pub fn build_app(pool: PgPool, jwt_secret: String, token_ttl_seconds: u64) -> Ro
         password_hasher: Arc::new(BcryptPasswordHasher::default()),
         token_service: Arc::new(JwtTokenService::new(jwt_secret, token_ttl_seconds)),
         rls_contexts: Arc::new(PostgresRlsContextFactory::new(pool.clone())),
-        platform: Arc::new(PostgresPlatformRepository::new(pool)),
+        platform: Arc::new(PostgresPlatformRepository::new(pool.clone())),
+        catalog: Arc::new(PostgresCatalogRepository::new(pool)),
     };
     nukar_api::routes::router(state)
 }

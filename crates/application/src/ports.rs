@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use nukar_common::AppError;
+use nukar_domain::catalog::{Category, Modifier, ModifierGroup, Product, Variant};
 use nukar_domain::membership::Membership;
 use nukar_domain::organization::Organization;
 use nukar_domain::scope::Scope;
@@ -123,6 +124,88 @@ pub trait PlatformRepository: Send + Sync {
         &self,
         organization_id: Uuid,
     ) -> Result<Option<OrganizationProfile>, AppError>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModifierGroupDetail {
+    pub group: ModifierGroup,
+    pub modifiers: Vec<Modifier>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProductDetail {
+    pub product: Product,
+    pub variants: Vec<Variant>,
+    pub modifier_groups: Vec<ModifierGroupDetail>,
+}
+
+/// Catalog persistence port. Every method runs under the request Organization's
+/// RLS context; organization_id must come from the verified JWT claim.
+#[async_trait]
+pub trait CatalogRepository: Send + Sync {
+    async fn create_category(
+        &self,
+        organization_id: Uuid,
+        category: &Category,
+    ) -> Result<(), AppError>;
+    async fn list_categories(&self, organization_id: Uuid) -> Result<Vec<Category>, AppError>;
+    async fn find_category(
+        &self,
+        organization_id: Uuid,
+        category_id: Uuid,
+    ) -> Result<Option<Category>, AppError>;
+    async fn create_product_detail(
+        &self,
+        organization_id: Uuid,
+        detail: &ProductDetail,
+    ) -> Result<(), AppError>;
+    async fn find_product_detail(
+        &self,
+        organization_id: Uuid,
+        product_id: Uuid,
+    ) -> Result<Option<ProductDetail>, AppError>;
+    async fn list_products(&self, organization_id: Uuid) -> Result<Vec<Product>, AppError>;
+    async fn add_variant(
+        &self,
+        organization_id: Uuid,
+        variant: &Variant,
+    ) -> Result<(), AppError>;
+    async fn deactivate_product(
+        &self,
+        organization_id: Uuid,
+        product_id: Uuid,
+    ) -> Result<Option<Product>, AppError>;
+    async fn deactivate_variant(
+        &self,
+        organization_id: Uuid,
+        variant_id: Uuid,
+    ) -> Result<Option<Variant>, AppError>;
+    async fn add_modifier_group(
+        &self,
+        organization_id: Uuid,
+        group: &ModifierGroup,
+        modifiers: &[Modifier],
+    ) -> Result<(), AppError>;
+    async fn find_modifier_group(
+        &self,
+        organization_id: Uuid,
+        group_id: Uuid,
+    ) -> Result<Option<ModifierGroup>, AppError>;
+    async fn add_modifier(
+        &self,
+        organization_id: Uuid,
+        modifier: &Modifier,
+    ) -> Result<(), AppError>;
+    async fn delete_product(
+        &self,
+        organization_id: Uuid,
+        product_id: Uuid,
+    ) -> Result<bool, AppError>;
+    async fn delete_variant(
+        &self,
+        organization_id: Uuid,
+        variant_id: Uuid,
+    ) -> Result<bool, AppError>;
 }
 
 /// The effective-access snapshot carried in short-lived JWT claims
