@@ -2,7 +2,7 @@ use uuid::Uuid;
 
 use nukar_common::AppError;
 
-use crate::normalize_email;
+use crate::validate_email_and_password;
 use crate::ports::{
     OrganizationOnboarding, OrganizationProfile, PasswordHasher, PlatformRepository,
 };
@@ -46,16 +46,8 @@ pub async fn onboard_organization(
         return Err(AppError::BadRequest("store name is required".into()));
     }
 
-    let owner_email = normalize_email(&command.owner_email);
-    if owner_email.is_empty() || !owner_email.contains('@') {
-        return Err(AppError::BadRequest("valid owner email is required".into()));
-    }
-
-    if command.owner_password.len() < 8 {
-        return Err(AppError::BadRequest(
-            "owner password must be at least 8 characters".into(),
-        ));
-    }
+    let owner_email =
+        validate_email_and_password(&command.owner_email, &command.owner_password)?;
 
     let currency = command
         .currency

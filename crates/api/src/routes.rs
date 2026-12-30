@@ -65,6 +65,10 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/variants/{variant_id}/deactivate",
             post(handlers::deactivate_variant),
         )
+        .route(
+            "/api/v1/memberships",
+            post(handlers::create_cashier_membership),
+        )
         .route_layer(middleware::from_fn_with_state(state.clone(), require_auth))
         .with_state(state.clone());
 

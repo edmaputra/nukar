@@ -45,14 +45,19 @@ impl PlatformRepository for PostgresPlatformRepository {
 
         // A User is a platform-wide identity: reuse an existing User with this
         // email (adding a Membership) instead of failing onboarding.
-        let existing_owner: Option<(Uuid,)> =
-            sqlx::query_as("SELECT id FROM users WHERE email = $1")
+        let existing_owner: Option<(Uuid, bool)> =
+            sqlx::query_as("SELECT id, is_platform_operator FROM users WHERE email = $1")
                 .bind(&onboarding.owner_email)
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(db_error)?;
         let owner_user_id = match existing_owner {
-            Some((existing_user_id,)) => existing_user_id,
+            Some((_, true)) => {
+                return Err(AppError::BadRequest(
+                    "platform operator cannot be an organization owner".into(),
+                ));
+            }
+            Some((existing_user_id, false)) => existing_user_id,
             None => {
                 sqlx::query(
                     "INSERT INTO users (id, email, password_hash, is_platform_operator)

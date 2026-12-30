@@ -1,4 +1,5 @@
 pub mod catalog;
+pub mod membership;
 pub mod platform;
 pub mod repository;
 pub mod rls;
@@ -11,6 +12,7 @@ use uuid::Uuid;
 use nukar_common::AppError;
 
 pub use catalog::PostgresCatalogRepository;
+pub use membership::PostgresMembershipRepository;
 pub use platform::PostgresPlatformRepository;
 pub use repository::{PostgresIdentityRepository, PostgresOrganizationRepository};
 pub use scoped_context::PostgresRlsContextFactory;

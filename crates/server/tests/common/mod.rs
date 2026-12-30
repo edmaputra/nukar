@@ -179,6 +179,30 @@ pub async fn send(app: &Router, request: Request<Body>) -> (StatusCode, Value) {
     (status, body)
 }
 
+/// Log in with email/password and return the response body.
+pub async fn login(app: &Router, email: &str, password: &str) -> Value {
+    let (status, body) = send(
+        app,
+        request(
+            "POST",
+            "/api/v1/auth/login",
+            Some(serde_json::json!({ "email": email, "password": password })),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "login body: {body}");
+    body
+}
+
+/// Log in with email/password and return the access token.
+pub async fn login_token(app: &Router, email: &str, password: &str) -> String {
+    login(app, email, password).await["access_token"]
+        .as_str()
+        .expect("access_token")
+        .to_string()
+}
+
 pub fn decode_jwt_payload(token: &str) -> Value {
     let payload = token.split('.').nth(1).expect("JWT payload segment");
     let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD

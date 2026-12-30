@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use nukar_application::ports::{
-    CatalogRepository, IdentityRepository, PasswordHasher, PlatformRepository, RlsContextFactory,
-    TokenService,
+    CatalogRepository, IdentityRepository, MembershipRepository, PasswordHasher,
+    PlatformRepository, RlsContextFactory, TokenService,
 };
 
 /// Application state shared by Axum handlers and middleware. Holds application
@@ -15,4 +15,5 @@ pub struct AppState {
     pub rls_contexts: Arc<dyn RlsContextFactory>,
     pub platform: Arc<dyn PlatformRepository>,
     pub catalog: Arc<dyn CatalogRepository>,
+    pub memberships: Arc<dyn MembershipRepository>,
 }
