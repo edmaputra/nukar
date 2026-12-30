@@ -763,8 +763,7 @@ pub async fn open_shift(
     Extension(access): Extension<EffectiveAccess>,
     Json(payload): Json<OpenShiftPayload>,
 ) -> Result<(StatusCode, Json<ShiftDto>), ApiError> {
-    access.require_permission(PERMISSION_SHIFT_OPEN)?;
-    let organization_id = require_organization(&access)?;
+    let organization_id = require_org_permission(&access, PERMISSION_SHIFT_OPEN)?;
     access.require_store_access(organization_id, payload.store_id)?;
     let shift = shift::open_shift(
         state.shifts.as_ref(),
@@ -783,13 +782,12 @@ pub async fn close_shift(
     Path(shift_id): Path<Uuid>,
     Json(payload): Json<CloseShiftPayload>,
 ) -> Result<Json<ShiftDto>, ApiError> {
-    access.require_permission(PERMISSION_SHIFT_CLOSE)?;
-    let organization_id = require_organization(&access)?;
+    let organization_id = require_org_permission(&access, PERMISSION_SHIFT_CLOSE)?;
     let shift = shift::close_shift(
         state.shifts.as_ref(),
         organization_id,
         shift_id,
-        access.user_id,
+        &access,
         payload.counted_cash_minor_units,
     )
     .await?;
@@ -801,17 +799,15 @@ pub async fn current_shift(
     Extension(access): Extension<EffectiveAccess>,
     Query(query): Query<CurrentShiftQuery>,
 ) -> Result<Json<ShiftDto>, ApiError> {
-    access.require_permission(PERMISSION_SHIFT_OPEN)?;
-    let organization_id = require_organization(&access)?;
+    let organization_id = require_org_permission(&access, PERMISSION_SHIFT_OPEN)?;
     access.require_store_access(organization_id, query.store_id)?;
-    let shift = shift::current_open_shift(
+    let shift = shift::require_open_shift(
         state.shifts.as_ref(),
         organization_id,
         query.store_id,
         access.user_id,
     )
-    .await?
-    .ok_or_else(|| ApiError::from(AppError::NotFound("no open shift for this cashier at this store".into())))?;
+    .await?;
     Ok(Json(shift_dto(shift)))
 }
 

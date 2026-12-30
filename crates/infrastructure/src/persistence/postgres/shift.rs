@@ -4,7 +4,9 @@ use uuid::Uuid;
 
 use nukar_application::ports::ShiftRepository;
 use nukar_common::AppError;
-use nukar_domain::shift::{Shift, ShiftStatus};
+use nukar_domain::shift::{
+    expected_cash_minor_units, variance_minor_units, Shift, ShiftStatus,
+};
 
 use super::{begin_org_tx, db_error};
 
@@ -56,7 +58,7 @@ impl ShiftRepository for PostgresShiftRepository {
         .await
         .map_err(map_shift_write_error)?;
         tx.commit().await.map_err(db_error)?;
-        Ok(shift_from_row(row))
+        shift_from_row(row)
     }
 
     async fn find_open_shift(
@@ -77,7 +79,7 @@ impl ShiftRepository for PostgresShiftRepository {
         .await
         .map_err(db_error)?;
         tx.commit().await.map_err(db_error)?;
-        Ok(row.map(shift_from_row))
+        row.map(shift_from_row).transpose()
     }
 
     async fn find_open_shift_by_id(
@@ -94,7 +96,7 @@ impl ShiftRepository for PostgresShiftRepository {
         .await
         .map_err(db_error)?;
         tx.commit().await.map_err(db_error)?;
-        Ok(row.map(shift_from_row))
+        row.map(shift_from_row).transpose()
     }
 
     async fn close_shift(
@@ -103,36 +105,54 @@ impl ShiftRepository for PostgresShiftRepository {
         shift_id: Uuid,
         cashier_user_id: Uuid,
         counted_cash_minor_units: i64,
-        expected_cash_minor_units: i64,
-        variance_minor_units: i64,
     ) -> Result<Option<Shift>, AppError> {
         let mut tx = begin_org_tx(&self.pool, organization_id).await?;
         let row: Option<ShiftRow> = sqlx::query_as(&format!(
+            "SELECT {SHIFT_COLUMNS} FROM shifts
+             WHERE id = $1 AND status = 'open' FOR UPDATE"
+        ))
+        .bind(shift_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        let Some(row) = row else {
+            tx.commit().await.map_err(db_error)?;
+            return Ok(None);
+        };
+        let shift = shift_from_row(row)?;
+        if shift.cashier_user_id != cashier_user_id {
+            return Err(AppError::Forbidden(
+                "shift belongs to another cashier".into(),
+            ));
+        }
+        let expected = expected_cash_minor_units(shift.opening_float_minor_units, 0, 0);
+        let variance = variance_minor_units(counted_cash_minor_units, expected);
+        let updated: Option<ShiftRow> = sqlx::query_as(&format!(
             "UPDATE shifts
-             SET status = 'closed', counted_cash_minor_units = $3,
-                 expected_cash_minor_units = $4, variance_minor_units = $5,
+             SET status = 'closed', counted_cash_minor_units = $2,
+                 expected_cash_minor_units = $3, variance_minor_units = $4,
                  closed_at = NOW()
-             WHERE id = $1 AND cashier_user_id = $2 AND status = 'open'
+             WHERE id = $1
              RETURNING {SHIFT_COLUMNS}"
         ))
         .bind(shift_id)
-        .bind(cashier_user_id)
         .bind(counted_cash_minor_units)
-        .bind(expected_cash_minor_units)
-        .bind(variance_minor_units)
+        .bind(expected)
+        .bind(variance)
         .fetch_optional(&mut *tx)
         .await
         .map_err(db_error)?;
         tx.commit().await.map_err(db_error)?;
-        Ok(row.map(shift_from_row))
+        updated.map(shift_from_row).transpose()
     }
 }
 
 fn shift_from_row(
     (id, organization_id, store_id, cashier_user_id, status, opening_float_minor_units, counted_cash_minor_units, expected_cash_minor_units, variance_minor_units): ShiftRow,
-) -> Shift {
-    let status = ShiftStatus::parse(&status).unwrap_or(ShiftStatus::Open);
-    Shift {
+) -> Result<Shift, AppError> {
+    let status = ShiftStatus::parse(&status)
+        .ok_or_else(|| AppError::Internal(format!("unknown shift status: {status}")))?;
+    Ok(Shift {
         id,
         organization_id,
         store_id,
@@ -142,7 +162,7 @@ fn shift_from_row(
         counted_cash_minor_units,
         expected_cash_minor_units,
         variance_minor_units,
-    }
+    })
 }
 
 fn map_shift_write_error(err: sqlx::Error) -> AppError {

@@ -262,8 +262,6 @@ pub trait ShiftRepository: Send + Sync {
         shift_id: Uuid,
         cashier_user_id: Uuid,
         counted_cash_minor_units: i64,
-        expected_cash_minor_units: i64,
-        variance_minor_units: i64,
     ) -> Result<Option<Shift>, AppError>;
 }
 

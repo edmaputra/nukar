@@ -7,7 +7,7 @@ CREATE TABLE shifts (
     cashier_user_id UUID NOT NULL REFERENCES users(id),
     status TEXT NOT NULL CHECK (status IN ('open', 'closed')),
     opening_float_minor_units BIGINT NOT NULL CHECK (opening_float_minor_units >= 0),
-    counted_cash_minor_units BIGINT,
+    counted_cash_minor_units BIGINT CHECK (counted_cash_minor_units IS NULL OR counted_cash_minor_units >= 0),
     expected_cash_minor_units BIGINT,
     variance_minor_units BIGINT,
     opened_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

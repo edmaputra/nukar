@@ -15,6 +15,28 @@ pub struct Shift {
     pub variance_minor_units: Option<i64>,
 }
 
+impl Shift {
+    pub fn validate_opening_float_minor_units(value: i64) -> Result<(), &'static str> {
+        if value < 0 {
+            Err("opening_float_minor_units must not be negative")
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn validate_counted_cash_minor_units(value: i64) -> Result<(), &'static str> {
+        if value < 0 {
+            Err("counted_cash_minor_units must not be negative")
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn is_owned_by(&self, cashier_user_id: Uuid) -> bool {
+        self.cashier_user_id == cashier_user_id
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShiftStatus {
     Open,

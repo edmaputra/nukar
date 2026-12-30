@@ -28,10 +28,20 @@ async fn cashier_opens_and_closes_shift_with_cash_reconciliation() {
     let owner_id = seed_user(&pool, &owner_email).await;
     let _owner_membership = seed_membership(&pool, organization_id, owner_id, "owner").await;
 
+    let other_org = seed_organization(&pool, "Other Shift Org").await;
+    let other_store = seed_store(&pool, other_org, "Other Store").await;
+    let other_org_cashier_email = format!("shift-other-org-{}@example.com", Uuid::new_v4());
+    let other_org_cashier_id = seed_user(&pool, &other_org_cashier_email).await;
+    let other_org_membership =
+        seed_membership(&pool, other_org, other_org_cashier_id, "cashier").await;
+    seed_store_scope(&pool, other_org, other_org_membership, other_store).await;
+
     let app = build_app(pool.clone(), JWT_SECRET.to_string(), 900);
     let cashier_token = login_token(&app, &cashier_email, PASSWORD).await;
     let other_cashier_token = login_token(&app, &other_cashier_email, PASSWORD).await;
     let owner_token = login_token(&app, &owner_email, PASSWORD).await;
+    let other_org_cashier_token =
+        login_token(&app, &other_org_cashier_email, PASSWORD).await;
 
     // No sale is possible before a Shift is open (current shift is absent).
     let (status, _) = send(
@@ -133,7 +143,21 @@ async fn cashier_opens_and_closes_shift_with_cash_reconciliation() {
     .await;
     assert_eq!(status, StatusCode::CONFLICT, "duplicate open body: {body}");
 
-    // Another Cashier cannot close someone else's Shift.
+    // Cross-Organization read is fail-closed: another Organization's Cashier
+    // cannot see or close this Shift.
+    let (status, _) = send(
+        &app,
+        request(
+            "POST",
+            &format!("/api/v1/shifts/{shift_id}/close"),
+            Some(json!({ "counted_cash_minor_units": 150000 })),
+            Some(&other_org_cashier_token),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Another Cashier in the same Organization cannot close someone else's Shift.
     let (status, body) = send(
         &app,
         request(
@@ -221,8 +245,13 @@ async fn cashier_opens_and_closes_shift_with_cash_reconciliation() {
 
     cleanup(
         &pool,
-        &[cashier_id, other_cashier_id, owner_id],
-        &[organization_id],
+        &[
+            cashier_id,
+            other_cashier_id,
+            owner_id,
+            other_org_cashier_id,
+        ],
+        &[organization_id, other_org],
     )
     .await;
 }
