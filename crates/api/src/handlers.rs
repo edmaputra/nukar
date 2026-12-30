@@ -9,12 +9,13 @@ use uuid::Uuid;
 use nukar_application::authentication::{self, AuthSession, LoginCommand};
 use nukar_application::authorization::{
     PERMISSION_CATALOG_MANAGE, PERMISSION_CATALOG_READ, PERMISSION_PLATFORM_MANAGE,
-    PERMISSION_PLATFORM_READ,
+    PERMISSION_PLATFORM_READ, PERMISSION_USER_MANAGE,
 };
 use nukar_application::catalog::{
     self, CreateModifierCommand, CreateModifierGroupCommand, CreateProductCommand,
     CreateVariantCommand,
 };
+use nukar_application::membership::{self, CreateCashierMembershipCommand};
 use nukar_application::onboarding::{self, OnboardOrganizationCommand};
 use nukar_application::ports::{
     EffectiveAccess, ModifierGroupDetail, OrganizationProfile, ProductDetail, ScopeSnapshot,
@@ -398,7 +399,7 @@ pub async fn list_categories(
     State(state): State<AppState>,
     Extension(access): Extension<EffectiveAccess>,
 ) -> Result<Json<Vec<CategoryDto>>, ApiError> {
-    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_READ)?;
+    let organization_id = require_org_permission(&access, PERMISSION_CATALOG_READ)?;
     let categories = catalog::list_categories(state.catalog.as_ref(), organization_id).await?;
     Ok(Json(categories.into_iter().map(category_dto).collect()))
 }
@@ -408,7 +409,7 @@ pub async fn create_category(
     Extension(access): Extension<EffectiveAccess>,
     Json(payload): Json<CreateCategoryPayload>,
 ) -> Result<(StatusCode, Json<CategoryDto>), ApiError> {
-    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_MANAGE)?;
+    let organization_id = require_org_permission(&access, PERMISSION_CATALOG_MANAGE)?;
     let category =
         catalog::create_category(state.catalog.as_ref(), organization_id, payload.name).await?;
     Ok((StatusCode::CREATED, Json(category_dto(category))))
@@ -418,7 +419,7 @@ pub async fn list_products(
     State(state): State<AppState>,
     Extension(access): Extension<EffectiveAccess>,
 ) -> Result<Json<Vec<ProductDto>>, ApiError> {
-    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_READ)?;
+    let organization_id = require_org_permission(&access, PERMISSION_CATALOG_READ)?;
     let products = catalog::list_products(state.catalog.as_ref(), organization_id).await?;
     Ok(Json(products.into_iter().map(product_dto).collect()))
 }
@@ -428,7 +429,7 @@ pub async fn create_product(
     Extension(access): Extension<EffectiveAccess>,
     Json(payload): Json<CreateProductPayload>,
 ) -> Result<(StatusCode, Json<ProductDetailDto>), ApiError> {
-    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_MANAGE)?;
+    let organization_id = require_org_permission(&access, PERMISSION_CATALOG_MANAGE)?;
 
     let command = CreateProductCommand {
         name: payload.name,
@@ -459,7 +460,7 @@ pub async fn get_product(
     Extension(access): Extension<EffectiveAccess>,
     Path(product_id): Path<Uuid>,
 ) -> Result<Json<ProductDetailDto>, ApiError> {
-    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_READ)?;
+    let organization_id = require_org_permission(&access, PERMISSION_CATALOG_READ)?;
     let detail =
         catalog::get_product(state.catalog.as_ref(), organization_id, product_id).await?;
     Ok(Json(product_detail_dto(detail)))
@@ -471,7 +472,7 @@ pub async fn add_variant(
     Path(product_id): Path<Uuid>,
     Json(payload): Json<CreateVariantPayload>,
 ) -> Result<(StatusCode, Json<VariantDto>), ApiError> {
-    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_MANAGE)?;
+    let organization_id = require_org_permission(&access, PERMISSION_CATALOG_MANAGE)?;
     let variant = catalog::add_variant(
         state.catalog.as_ref(),
         organization_id,
@@ -488,7 +489,7 @@ pub async fn add_modifier_group(
     Path(product_id): Path<Uuid>,
     Json(payload): Json<CreateModifierGroupPayload>,
 ) -> Result<(StatusCode, Json<ModifierGroupDetailDto>), ApiError> {
-    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_MANAGE)?;
+    let organization_id = require_org_permission(&access, PERMISSION_CATALOG_MANAGE)?;
     let detail = catalog::add_modifier_group(
         state.catalog.as_ref(),
         organization_id,
@@ -505,7 +506,7 @@ pub async fn add_modifier(
     Path(group_id): Path<Uuid>,
     Json(payload): Json<CreateModifierPayload>,
 ) -> Result<(StatusCode, Json<ModifierDto>), ApiError> {
-    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_MANAGE)?;
+    let organization_id = require_org_permission(&access, PERMISSION_CATALOG_MANAGE)?;
     let modifier = catalog::add_modifier(
         state.catalog.as_ref(),
         organization_id,
@@ -524,7 +525,7 @@ pub async fn deactivate_product(
     Extension(access): Extension<EffectiveAccess>,
     Path(product_id): Path<Uuid>,
 ) -> Result<Json<ProductDto>, ApiError> {
-    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_MANAGE)?;
+    let organization_id = require_org_permission(&access, PERMISSION_CATALOG_MANAGE)?;
     let product =
         catalog::deactivate_product(state.catalog.as_ref(), organization_id, product_id).await?;
     Ok(Json(product_dto(product)))
@@ -535,7 +536,7 @@ pub async fn deactivate_variant(
     Extension(access): Extension<EffectiveAccess>,
     Path(variant_id): Path<Uuid>,
 ) -> Result<Json<VariantDto>, ApiError> {
-    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_MANAGE)?;
+    let organization_id = require_org_permission(&access, PERMISSION_CATALOG_MANAGE)?;
     let variant =
         catalog::deactivate_variant(state.catalog.as_ref(), organization_id, variant_id).await?;
     Ok(Json(variant_dto(variant)))
@@ -546,7 +547,7 @@ pub async fn delete_product(
     Extension(access): Extension<EffectiveAccess>,
     Path(product_id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
-    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_MANAGE)?;
+    let organization_id = require_org_permission(&access, PERMISSION_CATALOG_MANAGE)?;
     catalog::delete_product(state.catalog.as_ref(), organization_id, product_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -556,7 +557,7 @@ pub async fn delete_variant(
     Extension(access): Extension<EffectiveAccess>,
     Path(variant_id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
-    let organization_id = require_catalog_scope(&access, PERMISSION_CATALOG_MANAGE)?;
+    let organization_id = require_org_permission(&access, PERMISSION_CATALOG_MANAGE)?;
     catalog::delete_variant(state.catalog.as_ref(), organization_id, variant_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -567,12 +568,63 @@ fn require_organization(access: &EffectiveAccess) -> Result<Uuid, AppError> {
         .ok_or_else(|| AppError::Forbidden("no active organization".into()))
 }
 
-fn require_catalog_scope(
+fn require_org_permission(
     access: &EffectiveAccess,
     permission: &str,
 ) -> Result<Uuid, ApiError> {
     access.require_permission(permission)?;
     Ok(require_organization(access)?)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateCashierMembershipPayload {
+    pub email: String,
+    pub password: String,
+    pub store_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CashierMembershipDto {
+    pub user_id: Uuid,
+    pub email: String,
+    pub membership_id: Uuid,
+    pub organization_id: Uuid,
+    pub role: &'static str,
+    pub store_ids: Vec<Uuid>,
+}
+
+/// Owner creates a Cashier User with a Membership in their Organization and
+/// assigned Store scope(s). If the email belongs to an existing platform-wide
+/// User, a new Cashier Membership is attached without changing credentials.
+pub async fn create_cashier_membership(
+    State(state): State<AppState>,
+    Extension(access): Extension<EffectiveAccess>,
+    Json(payload): Json<CreateCashierMembershipPayload>,
+) -> Result<(StatusCode, Json<CashierMembershipDto>), ApiError> {
+    let organization_id = require_org_permission(&access, PERMISSION_USER_MANAGE)?;
+    let created = membership::create_cashier_membership(
+        state.memberships.as_ref(),
+        state.password_hasher.as_ref(),
+        organization_id,
+        CreateCashierMembershipCommand {
+            email: payload.email,
+            password: payload.password,
+            store_ids: payload.store_ids,
+        },
+    )
+    .await?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(CashierMembershipDto {
+            user_id: created.user_id,
+            email: created.email,
+            membership_id: created.membership_id,
+            organization_id,
+            role: "cashier",
+            store_ids: created.store_ids,
+        }),
+    ))
 }
 
 fn variant_command_from_payload(payload: CreateVariantPayload) -> CreateVariantCommand {

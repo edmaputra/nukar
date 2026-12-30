@@ -208,6 +208,32 @@ pub trait CatalogRepository: Send + Sync {
     ) -> Result<bool, AppError>;
 }
 
+/// Data required for an Owner to create a Cashier Membership with Store scopes.
+#[derive(Debug, Clone)]
+pub struct NewCashierMembership {
+    pub email: String,
+    pub password_hash: String,
+    pub store_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CreatedCashierMembership {
+    pub user_id: Uuid,
+    pub email: String,
+    pub membership_id: Uuid,
+    pub store_ids: Vec<Uuid>,
+}
+
+/// Owner-scoped Cashier provisioning port.
+#[async_trait]
+pub trait MembershipRepository: Send + Sync {
+    async fn create_cashier_membership(
+        &self,
+        organization_id: Uuid,
+        membership: &NewCashierMembership,
+    ) -> Result<CreatedCashierMembership, AppError>;
+}
+
 /// The effective-access snapshot carried in short-lived JWT claims
 /// (ADR 0004 — Rust port of ed-iam behaviour).
 #[derive(Debug, Clone, PartialEq, Eq)]
