@@ -7,21 +7,6 @@ use nukar_server::build_app;
 mod common;
 use common::*;
 
-async fn login(app: &axum::Router, email: &str, password: &str) -> serde_json::Value {
-    let (status, body) = send(
-        app,
-        request(
-            "POST",
-            "/api/v1/auth/login",
-            Some(json!({ "email": email, "password": password })),
-            None,
-        ),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "login body: {body}");
-    body
-}
-
 #[tokio::test]
 async fn owner_creates_cashier_user_with_store_scopes() {
     let pool = setup().await;
@@ -56,6 +41,7 @@ async fn owner_creates_cashier_user_with_store_scopes() {
     assert_eq!(body["email"], cashier_email);
     assert_eq!(body["organization_id"], organization_id.to_string());
     assert_eq!(body["role"], "cashier");
+    assert_eq!(body["user_created"], true);
     let returned_stores = body["store_ids"].as_array().unwrap();
     assert_eq!(returned_stores.len(), 2);
     assert!(returned_stores.iter().any(|id| id == &store_a.to_string()));
@@ -136,6 +122,25 @@ async fn owner_creates_cashier_user_with_store_scopes() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
+    // Platform Operator cannot be attached as a Cashier.
+    let operator_email = format!("operator-nocashier-{}@example.com", Uuid::new_v4());
+    let operator_id = seed_platform_operator(&pool, &operator_email).await;
+    let (status, body) = send(
+        &app,
+        request(
+            "POST",
+            "/api/v1/memberships",
+            Some(json!({
+                "email": operator_email,
+                "password": "cashier-password-123",
+                "store_ids": [store_a]
+            })),
+            Some(&owner_token),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "platform operator body: {body}");
+
     // Cashier cannot create Memberships.
     let (status, _) = send(
         &app,
@@ -153,7 +158,12 @@ async fn owner_creates_cashier_user_with_store_scopes() {
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 
-    cleanup(&pool, &[owner_id, cashier_user_id], &[organization_id, other_org]).await;
+    cleanup(
+        &pool,
+        &[owner_id, cashier_user_id, operator_id],
+        &[organization_id, other_org],
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -176,7 +186,8 @@ async fn user_can_hold_owner_and_cashier_memberships_in_multiple_organizations()
         .unwrap()
         .to_string();
 
-    // Owner B adds User A as Cashier in Org B with Store scope.
+    // Owner B adds User A as Cashier in Org B with Store scope; no password
+    // needed because the platform-wide User already exists.
     let (status, body) = send(
         &app,
         request(
@@ -184,7 +195,6 @@ async fn user_can_hold_owner_and_cashier_memberships_in_multiple_organizations()
             "/api/v1/memberships",
             Some(json!({
                 "email": user_a_email,
-                "password": "ignored-because-user-exists-123",
                 "store_ids": [store_b]
             })),
             Some(&owner_b_token),
@@ -193,6 +203,7 @@ async fn user_can_hold_owner_and_cashier_memberships_in_multiple_organizations()
     .await;
     assert_eq!(status, StatusCode::CREATED, "existing user membership body: {body}");
     assert_eq!(body["user_id"], user_a_id.to_string());
+    assert_eq!(body["user_created"], false);
 
     // User A signs in with the original password and sees both Organizations/roles.
     let (status, body) = send(

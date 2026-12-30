@@ -6,6 +6,7 @@ use nukar_application::ports::{
     CreatedCashierMembership, MembershipRepository, NewCashierMembership,
 };
 use nukar_common::AppError;
+use nukar_domain::membership::Role;
 
 use super::{begin_org_tx, db_error};
 
@@ -45,39 +46,50 @@ impl MembershipRepository for PostgresMembershipRepository {
         }
 
         // Reuse existing platform-wide User by email; otherwise create one.
-        let existing_user: Option<(Uuid,)> =
-            sqlx::query_as("SELECT id FROM users WHERE email = $1")
+        let existing_user: Option<(Uuid, bool)> =
+            sqlx::query_as("SELECT id, is_platform_operator FROM users WHERE email = $1")
                 .bind(&membership.email)
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(db_error)?;
 
-        let user_id = match existing_user {
-            Some((user_id,)) => user_id,
+        let (user_id, user_created) = match existing_user {
+            Some((_user_id, true)) => {
+                return Err(AppError::BadRequest(
+                    "platform operator cannot be a cashier".into(),
+                ));
+            }
+            Some((user_id, false)) => (user_id, false),
             None => {
+                let Some(password_hash) = &membership.password_hash else {
+                    return Err(AppError::BadRequest(
+                        "password is required for a new user".into(),
+                    ));
+                };
                 let new_user_id = Uuid::new_v4();
                 sqlx::query(
-                    "INSERT INTO users (id, email, password_hash, is_platform_operator)
-                     VALUES ($1, $2, $3, FALSE)",
+                    "INSERT INTO users (id, email, password_hash)
+                     VALUES ($1, $2, $3)",
                 )
                 .bind(new_user_id)
                 .bind(&membership.email)
-                .bind(&membership.password_hash)
+                .bind(password_hash)
                 .execute(&mut *tx)
                 .await
                 .map_err(map_membership_write_error)?;
-                new_user_id
+                (new_user_id, true)
             }
         };
 
         let membership_id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO memberships (id, organization_id, user_id, role)
-             VALUES ($1, $2, $3, 'cashier')",
+             VALUES ($1, $2, $3, $4)",
         )
         .bind(membership_id)
         .bind(organization_id)
         .bind(user_id)
+        .bind(Role::Cashier.as_str())
         .execute(&mut *tx)
         .await
         .map_err(map_membership_write_error)?;
@@ -103,6 +115,7 @@ impl MembershipRepository for PostgresMembershipRepository {
             email: membership.email.clone(),
             membership_id,
             store_ids: membership.store_ids.clone(),
+            user_created,
         })
     }
 }

@@ -7,19 +7,8 @@ use nukar_server::build_app;
 mod common;
 use common::*;
 
-async fn login(app: &axum::Router, email: &str) -> String {
-    let (status, body) = send(
-        app,
-        request(
-            "POST",
-            "/api/v1/auth/login",
-            Some(json!({ "email": email, "password": PASSWORD })),
-            None,
-        ),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "login body: {body}");
-    body["access_token"].as_str().unwrap().to_string()
+async fn login_owner(app: &axum::Router, email: &str) -> String {
+    login_token(app, email, PASSWORD).await
 }
 
 #[tokio::test]
@@ -30,7 +19,7 @@ async fn owner_creates_catalog_category_products_variants_modifier_groups_and_mo
     let owner_id = seed_user(&pool, &owner_email).await;
     let _membership = seed_membership(&pool, organization_id, owner_id, "owner").await;
     let app = build_app(pool.clone(), JWT_SECRET.to_string(), 900);
-    let token = login(&app, &owner_email).await;
+    let token = login_owner(&app, &owner_email).await;
 
     // Category create.
     let (status, body) = send(
@@ -293,8 +282,8 @@ async fn catalog_identifiers_are_unique_per_organization_only() {
     let _m_b = seed_membership(&pool, org_b, owner_b, "owner").await;
 
     let app = build_app(pool.clone(), JWT_SECRET.to_string(), 900);
-    let token_a = login(&app, &owner_a_email).await;
-    let token_b = login(&app, &owner_b_email).await;
+    let token_a = login_owner(&app, &owner_a_email).await;
+    let token_b = login_owner(&app, &owner_b_email).await;
 
     let product_payload = |sku: &str, barcode: &str| {
         json!({
@@ -400,7 +389,7 @@ async fn cashier_can_read_catalog_but_cannot_mutate_it() {
     let _cashier_membership = seed_membership(&pool, organization_id, cashier_id, "cashier").await;
 
     let app = build_app(pool.clone(), JWT_SECRET.to_string(), 900);
-    let cashier_token = login(&app, &cashier_email).await;
+    let cashier_token = login_owner(&app, &cashier_email).await;
 
     let (status, _) = send(
         &app,
@@ -449,7 +438,7 @@ async fn delete_only_succeeds_for_never_sold_and_deactivate_is_separate() {
     let owner_id = seed_user(&pool, &owner_email).await;
     let _membership = seed_membership(&pool, organization_id, owner_id, "owner").await;
     let app = build_app(pool.clone(), JWT_SECRET.to_string(), 900);
-    let token = login(&app, &owner_email).await;
+    let token = login_owner(&app, &owner_email).await;
 
     // Never-sold Product can be truly deleted.
     let (status, body) = send(

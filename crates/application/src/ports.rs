@@ -212,7 +212,7 @@ pub trait CatalogRepository: Send + Sync {
 #[derive(Debug, Clone)]
 pub struct NewCashierMembership {
     pub email: String,
-    pub password_hash: String,
+    pub password_hash: Option<String>,
     pub store_ids: Vec<Uuid>,
 }
 
@@ -222,6 +222,7 @@ pub struct CreatedCashierMembership {
     pub email: String,
     pub membership_id: Uuid,
     pub store_ids: Vec<Uuid>,
+    pub user_created: bool,
 }
 
 /// Owner-scoped Cashier provisioning port.

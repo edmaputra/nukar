@@ -23,6 +23,7 @@ use nukar_application::ports::{
 };
 use nukar_common::AppError;
 use nukar_domain::catalog::{Category, Modifier, Product, Variant};
+use nukar_domain::membership::Role;
 
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -579,7 +580,7 @@ fn require_org_permission(
 #[derive(Debug, Deserialize)]
 pub struct CreateCashierMembershipPayload {
     pub email: String,
-    pub password: String,
+    pub password: Option<String>,
     pub store_ids: Vec<Uuid>,
 }
 
@@ -591,6 +592,7 @@ pub struct CashierMembershipDto {
     pub organization_id: Uuid,
     pub role: &'static str,
     pub store_ids: Vec<Uuid>,
+    pub user_created: bool,
 }
 
 /// Owner creates a Cashier User with a Membership in their Organization and
@@ -621,8 +623,9 @@ pub async fn create_cashier_membership(
             email: created.email,
             membership_id: created.membership_id,
             organization_id,
-            role: "cashier",
+            role: Role::Cashier.as_str(),
             store_ids: created.store_ids,
+            user_created: created.user_created,
         }),
     ))
 }
