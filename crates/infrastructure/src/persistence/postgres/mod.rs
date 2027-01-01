@@ -4,6 +4,7 @@ pub mod platform;
 pub mod repository;
 pub mod rls;
 pub mod scoped_context;
+pub mod shift;
 
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Postgres, Transaction};
@@ -16,6 +17,7 @@ pub use membership::PostgresMembershipRepository;
 pub use platform::PostgresPlatformRepository;
 pub use repository::{PostgresIdentityRepository, PostgresOrganizationRepository};
 pub use scoped_context::PostgresRlsContextFactory;
+pub use shift::PostgresShiftRepository;
 
 /// Open a Postgres connection pool.
 pub async fn connect(database_url: &str) -> Result<PgPool, sqlx::Error> {

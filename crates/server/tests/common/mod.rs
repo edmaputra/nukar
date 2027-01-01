@@ -127,6 +127,7 @@ pub async fn cleanup(pool: &PgPool, user_ids: &[Uuid], organization_ids: &[Uuid]
             "DELETE FROM variants WHERE organization_id = $1",
             "DELETE FROM products WHERE organization_id = $1",
             "DELETE FROM categories WHERE organization_id = $1",
+            "DELETE FROM shifts WHERE organization_id = $1",
             "DELETE FROM membership_store_scopes WHERE organization_id = $1",
             "DELETE FROM memberships WHERE organization_id = $1",
             "DELETE FROM stores WHERE organization_id = $1",

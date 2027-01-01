@@ -7,7 +7,7 @@ use nukar_api::state::AppState;
 use nukar_infrastructure::auth::{BcryptPasswordHasher, JwtTokenService};
 use nukar_infrastructure::persistence::postgres::{
     PostgresCatalogRepository, PostgresIdentityRepository, PostgresMembershipRepository,
-    PostgresPlatformRepository, PostgresRlsContextFactory,
+    PostgresPlatformRepository, PostgresRlsContextFactory, PostgresShiftRepository,
 };
 
 /// Compose the HTTP application from concrete infrastructure adapters.
@@ -20,7 +20,8 @@ pub fn build_app(pool: PgPool, jwt_secret: String, token_ttl_seconds: u64) -> Ro
         rls_contexts: Arc::new(PostgresRlsContextFactory::new(pool.clone())),
         platform: Arc::new(PostgresPlatformRepository::new(pool.clone())),
         catalog: Arc::new(PostgresCatalogRepository::new(pool.clone())),
-        memberships: Arc::new(PostgresMembershipRepository::new(pool)),
+        memberships: Arc::new(PostgresMembershipRepository::new(pool.clone())),
+        shifts: Arc::new(PostgresShiftRepository::new(pool)),
     };
     nukar_api::routes::router(state)
 }

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use axum::extract::{Extension, Path, State};
+use axum::extract::{Extension, Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
 use serde::{Deserialize, Serialize};
@@ -9,7 +9,8 @@ use uuid::Uuid;
 use nukar_application::authentication::{self, AuthSession, LoginCommand};
 use nukar_application::authorization::{
     PERMISSION_CATALOG_MANAGE, PERMISSION_CATALOG_READ, PERMISSION_PLATFORM_MANAGE,
-    PERMISSION_PLATFORM_READ, PERMISSION_USER_MANAGE,
+    PERMISSION_PLATFORM_READ, PERMISSION_SHIFT_CLOSE, PERMISSION_SHIFT_OPEN,
+    PERMISSION_USER_MANAGE,
 };
 use nukar_application::catalog::{
     self, CreateModifierCommand, CreateModifierGroupCommand, CreateProductCommand,
@@ -17,6 +18,7 @@ use nukar_application::catalog::{
 };
 use nukar_application::membership::{self, CreateCashierMembershipCommand};
 use nukar_application::onboarding::{self, OnboardOrganizationCommand};
+use nukar_application::shift;
 use nukar_application::ports::{
     EffectiveAccess, ModifierGroupDetail, OrganizationProfile, ProductDetail, ScopeSnapshot,
     ScopedContext,
@@ -24,6 +26,7 @@ use nukar_application::ports::{
 use nukar_common::AppError;
 use nukar_domain::catalog::{Category, Modifier, Product, Variant};
 use nukar_domain::membership::Role;
+use nukar_domain::shift::Shift;
 
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -723,5 +726,101 @@ fn product_detail_dto(detail: ProductDetail) -> ProductDetailDto {
             .into_iter()
             .map(modifier_group_detail_dto)
             .collect(),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct OpenShiftPayload {
+    pub store_id: Uuid,
+    pub opening_float_minor_units: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CloseShiftPayload {
+    pub counted_cash_minor_units: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CurrentShiftQuery {
+    pub store_id: Uuid,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ShiftDto {
+    pub id: Uuid,
+    pub organization_id: Uuid,
+    pub store_id: Uuid,
+    pub cashier_user_id: Uuid,
+    pub status: &'static str,
+    pub opening_float_minor_units: i64,
+    pub counted_cash_minor_units: Option<i64>,
+    pub expected_cash_minor_units: Option<i64>,
+    pub variance_minor_units: Option<i64>,
+}
+
+pub async fn open_shift(
+    State(state): State<AppState>,
+    Extension(access): Extension<EffectiveAccess>,
+    Json(payload): Json<OpenShiftPayload>,
+) -> Result<(StatusCode, Json<ShiftDto>), ApiError> {
+    let organization_id = require_org_permission(&access, PERMISSION_SHIFT_OPEN)?;
+    access.require_store_access(organization_id, payload.store_id)?;
+    let shift = shift::open_shift(
+        state.shifts.as_ref(),
+        organization_id,
+        payload.store_id,
+        access.user_id,
+        payload.opening_float_minor_units,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(shift_dto(shift))))
+}
+
+pub async fn close_shift(
+    State(state): State<AppState>,
+    Extension(access): Extension<EffectiveAccess>,
+    Path(shift_id): Path<Uuid>,
+    Json(payload): Json<CloseShiftPayload>,
+) -> Result<Json<ShiftDto>, ApiError> {
+    let organization_id = require_org_permission(&access, PERMISSION_SHIFT_CLOSE)?;
+    let shift = shift::close_shift(
+        state.shifts.as_ref(),
+        organization_id,
+        shift_id,
+        &access,
+        payload.counted_cash_minor_units,
+    )
+    .await?;
+    Ok(Json(shift_dto(shift)))
+}
+
+pub async fn current_shift(
+    State(state): State<AppState>,
+    Extension(access): Extension<EffectiveAccess>,
+    Query(query): Query<CurrentShiftQuery>,
+) -> Result<Json<ShiftDto>, ApiError> {
+    let organization_id = require_org_permission(&access, PERMISSION_SHIFT_OPEN)?;
+    access.require_store_access(organization_id, query.store_id)?;
+    let shift = shift::require_open_shift(
+        state.shifts.as_ref(),
+        organization_id,
+        query.store_id,
+        access.user_id,
+    )
+    .await?;
+    Ok(Json(shift_dto(shift)))
+}
+
+fn shift_dto(shift: Shift) -> ShiftDto {
+    ShiftDto {
+        id: shift.id,
+        organization_id: shift.organization_id,
+        store_id: shift.store_id,
+        cashier_user_id: shift.cashier_user_id,
+        status: shift.status.as_str(),
+        opening_float_minor_units: shift.opening_float_minor_units,
+        counted_cash_minor_units: shift.counted_cash_minor_units,
+        expected_cash_minor_units: shift.expected_cash_minor_units,
+        variance_minor_units: shift.variance_minor_units,
     }
 }

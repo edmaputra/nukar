@@ -69,6 +69,12 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/memberships",
             post(handlers::create_cashier_membership),
         )
+        .route("/api/v1/shifts/open", post(handlers::open_shift))
+        .route(
+            "/api/v1/shifts/{shift_id}/close",
+            post(handlers::close_shift),
+        )
+        .route("/api/v1/shifts/current", get(handlers::current_shift))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_auth))
         .with_state(state.clone());
 

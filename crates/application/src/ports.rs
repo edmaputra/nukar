@@ -9,6 +9,7 @@ use nukar_domain::catalog::{Category, Modifier, ModifierGroup, Product, Variant}
 use nukar_domain::membership::Membership;
 use nukar_domain::organization::Organization;
 use nukar_domain::scope::Scope;
+use nukar_domain::shift::Shift;
 use nukar_domain::user::User;
 
 /// Repository port: implemented in infrastructure (Postgres + SQLx).
@@ -233,6 +234,35 @@ pub trait MembershipRepository: Send + Sync {
         organization_id: Uuid,
         membership: &NewCashierMembership,
     ) -> Result<CreatedCashierMembership, AppError>;
+}
+
+/// Shift persistence port. All methods run under the request Organization's
+/// RLS context; organization_id comes from the verified JWT claim.
+#[async_trait]
+pub trait ShiftRepository: Send + Sync {
+    async fn create_open_shift(
+        &self,
+        organization_id: Uuid,
+        shift: &Shift,
+    ) -> Result<Shift, AppError>;
+    async fn find_open_shift(
+        &self,
+        organization_id: Uuid,
+        store_id: Uuid,
+        cashier_user_id: Uuid,
+    ) -> Result<Option<Shift>, AppError>;
+    async fn find_open_shift_by_id(
+        &self,
+        organization_id: Uuid,
+        shift_id: Uuid,
+    ) -> Result<Option<Shift>, AppError>;
+    async fn close_shift(
+        &self,
+        organization_id: Uuid,
+        shift_id: Uuid,
+        cashier_user_id: Uuid,
+        counted_cash_minor_units: i64,
+    ) -> Result<Option<Shift>, AppError>;
 }
 
 /// The effective-access snapshot carried in short-lived JWT claims
