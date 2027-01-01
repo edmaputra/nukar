@@ -73,7 +73,11 @@ pub async fn create_product(
 ) -> Result<ProductDetail, AppError> {
     let name = required_text(&command.name, "product name")?;
     if let Some(category_id) = command.category_id {
-        if repo.find_category(organization_id, category_id).await?.is_none() {
+        if repo
+            .find_category(organization_id, category_id)
+            .await?
+            .is_none()
+        {
             return Err(AppError::BadRequest(
                 "category not found in this organization".into(),
             ));

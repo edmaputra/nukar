@@ -4,9 +4,7 @@ use uuid::Uuid;
 
 use nukar_application::ports::ShiftRepository;
 use nukar_common::AppError;
-use nukar_domain::shift::{
-    expected_cash_minor_units, variance_minor_units, Shift, ShiftStatus,
-};
+use nukar_domain::shift::{expected_cash_minor_units, variance_minor_units, Shift, ShiftStatus};
 
 use super::{begin_org_tx, db_error};
 
@@ -148,7 +146,17 @@ impl ShiftRepository for PostgresShiftRepository {
 }
 
 fn shift_from_row(
-    (id, organization_id, store_id, cashier_user_id, status, opening_float_minor_units, counted_cash_minor_units, expected_cash_minor_units, variance_minor_units): ShiftRow,
+    (
+        id,
+        organization_id,
+        store_id,
+        cashier_user_id,
+        status,
+        opening_float_minor_units,
+        counted_cash_minor_units,
+        expected_cash_minor_units,
+        variance_minor_units,
+    ): ShiftRow,
 ) -> Result<Shift, AppError> {
     let status = ShiftStatus::parse(&status)
         .ok_or_else(|| AppError::Internal(format!("unknown shift status: {status}")))?;

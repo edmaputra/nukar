@@ -4,9 +4,7 @@ use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use nukar_application::ports::{
-    EffectiveAccess, PasswordHasher, ScopeSnapshot, TokenService,
-};
+use nukar_application::ports::{EffectiveAccess, PasswordHasher, ScopeSnapshot, TokenService};
 use nukar_common::AppError;
 use nukar_domain::scope::Scope;
 

@@ -25,8 +25,10 @@ pub async fn require_auth(
         .get(AUTHORIZATION)
         .and_then(|value| value.to_str().ok());
     let Some(header) = header else {
-        return ApiError(AppError::Unauthorized("missing Authorization header".into()))
-            .into_response();
+        return ApiError(AppError::Unauthorized(
+            "missing Authorization header".into(),
+        ))
+        .into_response();
     };
     let Some(token) = header.strip_prefix("Bearer ") else {
         return ApiError(AppError::Unauthorized("expected Bearer token".into())).into_response();

@@ -76,13 +76,12 @@ impl CatalogRepository for PostgresCatalogRepository {
         category_id: Uuid,
     ) -> Result<Option<Category>, AppError> {
         let mut tx = begin_org_tx(&self.pool, organization_id).await?;
-        let row: Option<(Uuid, Uuid, String)> = sqlx::query_as(
-            "SELECT id, organization_id, name FROM categories WHERE id = $1",
-        )
-        .bind(category_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db_error)?;
+        let row: Option<(Uuid, Uuid, String)> =
+            sqlx::query_as("SELECT id, organization_id, name FROM categories WHERE id = $1")
+                .bind(category_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db_error)?;
         tx.commit().await.map_err(db_error)?;
         Ok(row.map(category_from_row))
     }
@@ -196,11 +195,7 @@ impl CatalogRepository for PostgresCatalogRepository {
         Ok(rows.into_iter().map(product_from_row).collect())
     }
 
-    async fn add_variant(
-        &self,
-        organization_id: Uuid,
-        variant: &Variant,
-    ) -> Result<(), AppError> {
+    async fn add_variant(&self, organization_id: Uuid, variant: &Variant) -> Result<(), AppError> {
         let mut tx = begin_org_tx(&self.pool, organization_id).await?;
         insert_variant(&mut tx, organization_id, variant).await?;
         tx.commit().await.map_err(db_error)?;

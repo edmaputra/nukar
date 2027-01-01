@@ -40,14 +40,16 @@ impl IdentityRepository for PostgresIdentityRepository {
         .map_err(db_error)?;
         tx.commit().await.map_err(db_error)?;
 
-        Ok(row.map(|(id, email, password_hash, is_platform_operator)| UserCredentials {
-            user: User {
-                id,
-                email,
-                is_platform_operator,
+        Ok(row.map(
+            |(id, email, password_hash, is_platform_operator)| UserCredentials {
+                user: User {
+                    id,
+                    email,
+                    is_platform_operator,
+                },
+                password_hash,
             },
-            password_hash,
-        }))
+        ))
     }
 
     async fn find_user_by_id(&self, user_id: Uuid) -> Result<Option<User>, AppError> {

@@ -166,11 +166,7 @@ pub trait CatalogRepository: Send + Sync {
         product_id: Uuid,
     ) -> Result<Option<ProductDetail>, AppError>;
     async fn list_products(&self, organization_id: Uuid) -> Result<Vec<Product>, AppError>;
-    async fn add_variant(
-        &self,
-        organization_id: Uuid,
-        variant: &Variant,
-    ) -> Result<(), AppError>;
+    async fn add_variant(&self, organization_id: Uuid, variant: &Variant) -> Result<(), AppError>;
     async fn deactivate_product(
         &self,
         organization_id: Uuid,

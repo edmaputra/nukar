@@ -1,15 +1,8 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use axum::Router;
-use base64::Engine;
-use http_body_util::BodyExt;
-use serde_json::{json, Value};
-use sqlx::PgPool;
-use tower::ServiceExt;
+use serde_json::json;
 use uuid::Uuid;
 
-use nukar_infrastructure::auth::hash_password;
-use nukar_infrastructure::persistence::postgres::{connect, migrate};
 use nukar_server::build_app;
 
 mod common;
@@ -56,23 +49,33 @@ async fn login_with_email_and_password_issues_effective_access_jwt() {
     assert_eq!(status, StatusCode::OK, "login response: {body}");
     assert_eq!(body["active_organization_id"], organization_id.to_string());
     assert_eq!(body["token_type"], "Bearer");
-    assert_eq!(body["organizations"][0]["organization_id"], organization_id.to_string());
+    assert_eq!(
+        body["organizations"][0]["organization_id"],
+        organization_id.to_string()
+    );
     assert_eq!(body["organizations"][0]["role"], "owner");
 
     let token = body["access_token"].as_str().expect("access_token");
     let claims = decode_jwt_payload(token);
     assert_eq!(claims["sub"], user_id.to_string());
     assert_eq!(claims["email"], email);
-    assert_eq!(claims["active_organization_id"], organization_id.to_string());
+    assert_eq!(
+        claims["active_organization_id"],
+        organization_id.to_string()
+    );
     let permissions = claims["permissions"].as_array().expect("permissions array");
     assert!(permissions.iter().any(|p| p == "organization:manage"));
     assert!(permissions.iter().any(|p| p == "refund:create"));
     assert!(
-        claims["scopes"].as_array().expect("scopes array").iter().any(|scope| {
-            scope["type"] == "organization"
-                && scope["organization_id"] == organization_id.to_string()
-                && scope["store_id"].is_null()
-        }),
+        claims["scopes"]
+            .as_array()
+            .expect("scopes array")
+            .iter()
+            .any(|scope| {
+                scope["type"] == "organization"
+                    && scope["organization_id"] == organization_id.to_string()
+                    && scope["store_id"].is_null()
+            }),
         "owner scope must carry the Organization root scope: {claims}"
     );
     assert!(claims["exp"].as_u64().unwrap() > claims["iat"].as_u64().unwrap());
@@ -153,7 +156,11 @@ async fn switch_organization_reissues_token_with_new_scope() {
         ),
     )
     .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "switch random org body: {body}");
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "switch random org body: {body}"
+    );
 
     // Switching requires a valid token.
     let (status, _) = send(
@@ -207,7 +214,11 @@ async fn suspended_organization_is_rejected_on_login_and_switch() {
         ),
     )
     .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "suspended login body: {body}");
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "suspended login body: {body}"
+    );
 
     // Login into the active Organization succeeds...
     let (status, body) = send(
@@ -238,7 +249,11 @@ async fn suspended_organization_is_rejected_on_login_and_switch() {
         ),
     )
     .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "suspended switch body: {body}");
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "suspended switch body: {body}"
+    );
 
     cleanup(&pool, &[user_id], &[org_a, org_b]).await;
 }
@@ -366,15 +381,14 @@ async fn platform_operator_onboards_organization_owner_and_store() {
         .unwrap()
         .parse()
         .unwrap();
-    let owner_user_id: Uuid = body["owner"]["id"]
-        .as_str()
-        .unwrap()
-        .parse()
-        .unwrap();
+    let owner_user_id: Uuid = body["owner"]["id"].as_str().unwrap().parse().unwrap();
     assert_eq!(body["organization"]["name"], "Cafe Baru");
     assert_eq!(body["organization"]["is_active"], true);
     assert_eq!(body["organization"]["store_count"], 1);
-    assert!(!body["organization"]["created_at"].as_str().unwrap().is_empty());
+    assert!(!body["organization"]["created_at"]
+        .as_str()
+        .unwrap()
+        .is_empty());
     assert_eq!(body["owner"]["email"], owner_email);
     assert_eq!(body["store"]["name"], "Cafe Baru Main");
 
@@ -498,7 +512,8 @@ async fn onboarding_adds_membership_for_existing_platform_wide_user() {
     let existing_org = seed_organization(&pool, "First Org").await;
     let owner_email = format!("existing-owner-{}@example.com", Uuid::new_v4());
     let existing_user_id = seed_user(&pool, &owner_email).await;
-    let _existing_membership = seed_membership(&pool, existing_org, existing_user_id, "owner").await;
+    let _existing_membership =
+        seed_membership(&pool, existing_org, existing_user_id, "owner").await;
 
     let operator_email = format!("operator-{}@example.com", Uuid::new_v4());
     let operator_id = seed_platform_operator(&pool, &operator_email).await;
@@ -553,7 +568,12 @@ async fn onboarding_adds_membership_for_existing_platform_wide_user() {
     assert_eq!(status, StatusCode::OK, "existing owner login body: {body}");
     assert_eq!(body["organizations"].as_array().unwrap().len(), 2);
 
-    cleanup(&pool, &[operator_id, existing_user_id], &[existing_org, new_org_id]).await;
+    cleanup(
+        &pool,
+        &[operator_id, existing_user_id],
+        &[existing_org, new_org_id],
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -592,7 +612,11 @@ async fn owner_cannot_create_organizations() {
         ),
     )
     .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "owner create org body: {body}");
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "owner create org body: {body}"
+    );
 
     cleanup(&pool, &[user_id], &[organization_id]).await;
 }

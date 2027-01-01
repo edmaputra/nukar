@@ -6,8 +6,8 @@ use nukar_domain::scope::Scope;
 use nukar_domain::user::User;
 
 use crate::authorization::PLATFORM_PERMISSIONS;
-use crate::ports::{EffectiveAccess, IdentityRepository, PasswordHasher, TokenService};
 use crate::normalize_email;
+use crate::ports::{EffectiveAccess, IdentityRepository, PasswordHasher, TokenService};
 
 #[derive(Debug, Clone)]
 pub struct LoginCommand {
@@ -83,9 +83,7 @@ pub async fn login(
         && !credentials.user.is_platform_operator
         && !memberships.is_empty()
     {
-        return Err(AppError::Forbidden(
-            "organization is suspended".into(),
-        ));
+        return Err(AppError::Forbidden("organization is suspended".into()));
     }
 
     issue_session(
@@ -116,9 +114,7 @@ pub async fn switch_organization(
         .iter()
         .find(|membership| membership.organization_id == target_organization_id)
         .cloned()
-        .ok_or_else(|| {
-            AppError::Forbidden("not a member of the target organization".into())
-        })?;
+        .ok_or_else(|| AppError::Forbidden("not a member of the target organization".into()))?;
 
     ensure_organization_active(identity, target_organization_id).await?;
 
@@ -142,11 +138,7 @@ pub async fn resolve_effective_access(
         let accessible_scopes = match membership.role {
             Role::Owner => vec![Scope::organization(membership.organization_id)],
             Role::Cashier => identity
-                .list_store_scopes(
-                    user.id,
-                    membership.organization_id,
-                    membership.id,
-                )
+                .list_store_scopes(user.id, membership.organization_id, membership.id)
                 .await?
                 .into_iter()
                 .map(|store_id| Scope::store(membership.organization_id, store_id))
