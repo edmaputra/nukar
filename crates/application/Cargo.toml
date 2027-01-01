@@ -8,7 +8,7 @@ nukar-domain = { path = "../domain" }
 nukar-common = { path = "../common" }
 async-trait = "0.1"
 serde = { version = "1", features = ["derive"] }
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["v4", "serde"] }
 
 # Application use cases, DTOs & port definitions.
 # Ports / Traits for DB repos, authorization, cache, clock.

@@ -38,9 +38,7 @@ pub fn db_error(err: sqlx::Error) -> AppError {
 
 /// Begin a transaction running as the non-owner application role so RLS is
 /// enforced even though the pool connects as the migration/admin user.
-pub async fn begin_app_tx<'a>(
-    pool: &'a PgPool,
-) -> Result<Transaction<'a, Postgres>, AppError> {
+pub async fn begin_app_tx<'a>(pool: &'a PgPool) -> Result<Transaction<'a, Postgres>, AppError> {
     let mut tx = pool.begin().await.map_err(db_error)?;
     sqlx::query("SET LOCAL ROLE nukar_app")
         .execute(&mut *tx)

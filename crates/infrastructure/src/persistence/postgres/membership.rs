@@ -32,12 +32,11 @@ impl MembershipRepository for PostgresMembershipRepository {
 
         // Every assigned Store must exist in this Organization (RLS scoped).
         for store_id in &membership.store_ids {
-            let row: Option<(Uuid,)> =
-                sqlx::query_as("SELECT id FROM stores WHERE id = $1")
-                    .bind(store_id)
-                    .fetch_optional(&mut *tx)
-                    .await
-                    .map_err(db_error)?;
+            let row: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM stores WHERE id = $1")
+                .bind(store_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db_error)?;
             if row.is_none() {
                 return Err(AppError::BadRequest(
                     "store not found in this organization".into(),
@@ -127,9 +126,7 @@ fn map_membership_write_error(err: sqlx::Error) -> AppError {
                 Some("memberships_organization_id_user_id_key") => {
                     AppError::Conflict("user already has a membership in this organization".into())
                 }
-                Some("users_email_key") => {
-                    AppError::Conflict("email already exists".into())
-                }
+                Some("users_email_key") => AppError::Conflict("email already exists".into()),
                 _ => AppError::Conflict("duplicate membership record".into()),
             };
         }

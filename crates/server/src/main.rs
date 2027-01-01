@@ -5,8 +5,7 @@ use tokio::net::TcpListener;
 use nukar_server::build_app;
 
 /// Development defaults match deploy/compose/docker-compose.dev.yml.
-const DEFAULT_DATABASE_URL: &str =
-    "postgres://nukar:nukar_dev_password@127.0.0.1:5432/nukar";
+const DEFAULT_DATABASE_URL: &str = "postgres://nukar:nukar_dev_password@127.0.0.1:5432/nukar";
 const DEFAULT_JWT_SECRET: &str = "dev-jwt-secret-change-me-nukar-32bytes-minimum";
 const DEFAULT_PORT: u16 = 3000;
 const DEFAULT_TOKEN_TTL_SECONDS: u64 = 900;
@@ -18,8 +17,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pool = nukar_infrastructure::persistence::postgres::connect(&database_url).await?;
     nukar_infrastructure::persistence::postgres::migrate(&pool).await?;
 
-    let jwt_secret =
-        std::env::var("JWT_SECRET").unwrap_or_else(|_| DEFAULT_JWT_SECRET.to_string());
+    let jwt_secret = std::env::var("JWT_SECRET").unwrap_or_else(|_| DEFAULT_JWT_SECRET.to_string());
     let token_ttl_seconds = std::env::var("ACCESS_TOKEN_TTL_SECONDS")
         .ok()
         .and_then(|value| value.parse().ok())

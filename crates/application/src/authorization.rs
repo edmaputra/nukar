@@ -34,7 +34,9 @@ impl EffectiveAccess {
     /// Cashier only the Store scopes assigned to them.
     pub fn can_access_store(&self, organization_id: Uuid, store_id: Uuid) -> bool {
         self.accessible_scopes.iter().any(|scope| match scope {
-            Scope::Organization { organization_id: org } => *org == organization_id,
+            Scope::Organization {
+                organization_id: org,
+            } => *org == organization_id,
             Scope::Store {
                 organization_id: org,
                 store_id: scoped_store,

@@ -123,13 +123,11 @@ impl PlatformRepository for PostgresPlatformRepository {
         organization_id: Uuid,
     ) -> Result<Option<OrganizationProfile>, AppError> {
         let mut tx = begin_platform_tx(&self.pool).await?;
-        let result = sqlx::query(
-            "UPDATE organizations SET is_active = FALSE WHERE id = $1",
-        )
-        .bind(organization_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_error)?;
+        let result = sqlx::query("UPDATE organizations SET is_active = FALSE WHERE id = $1")
+            .bind(organization_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
         if result.rows_affected() == 0 {
             tx.commit().await.map_err(db_error)?;
             return Ok(None);

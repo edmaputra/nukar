@@ -7,8 +7,8 @@ use uuid::Uuid;
 pub struct Organization {
     pub id: Uuid,
     pub name: String,
-    pub currency: String,    // e.g. "IDR"
-    pub timezone: String,    // IANA name, e.g. "Asia/Jakarta"
+    pub currency: String, // e.g. "IDR"
+    pub timezone: String, // IANA name, e.g. "Asia/Jakarta"
     pub is_active: bool,
 }
 

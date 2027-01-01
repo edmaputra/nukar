@@ -21,7 +21,8 @@ async fn cashier_opens_and_closes_shift_with_cash_reconciliation() {
 
     let other_cashier_email = format!("shift-other-{}@example.com", Uuid::new_v4());
     let other_cashier_id = seed_user(&pool, &other_cashier_email).await;
-    let other_membership = seed_membership(&pool, organization_id, other_cashier_id, "cashier").await;
+    let other_membership =
+        seed_membership(&pool, organization_id, other_cashier_id, "cashier").await;
     seed_store_scope(&pool, organization_id, other_membership, store_a).await;
 
     let owner_email = format!("shift-owner-{}@example.com", Uuid::new_v4());
@@ -40,8 +41,7 @@ async fn cashier_opens_and_closes_shift_with_cash_reconciliation() {
     let cashier_token = login_token(&app, &cashier_email, PASSWORD).await;
     let other_cashier_token = login_token(&app, &other_cashier_email, PASSWORD).await;
     let owner_token = login_token(&app, &owner_email, PASSWORD).await;
-    let other_org_cashier_token =
-        login_token(&app, &other_org_cashier_email, PASSWORD).await;
+    let other_org_cashier_token = login_token(&app, &other_org_cashier_email, PASSWORD).await;
 
     // No sale is possible before a Shift is open (current shift is absent).
     let (status, _) = send(
@@ -168,7 +168,11 @@ async fn cashier_opens_and_closes_shift_with_cash_reconciliation() {
         ),
     )
     .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "other cashier close body: {body}");
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "other cashier close body: {body}"
+    );
 
     // Cashier closes with counted cash reconciled against expected.
     let (status, body) = send(
@@ -245,12 +249,7 @@ async fn cashier_opens_and_closes_shift_with_cash_reconciliation() {
 
     cleanup(
         &pool,
-        &[
-            cashier_id,
-            other_cashier_id,
-            owner_id,
-            other_org_cashier_id,
-        ],
+        &[cashier_id, other_cashier_id, owner_id, other_org_cashier_id],
         &[organization_id, other_org],
     )
     .await;

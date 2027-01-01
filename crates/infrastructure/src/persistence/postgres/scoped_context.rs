@@ -31,7 +31,10 @@ impl RlsContextFactory for PostgresRlsContextFactory {
         organization_id: Option<Uuid>,
     ) -> Result<Arc<dyn ScopedContext>, AppError> {
         let mut conn = self.pool.acquire().await.map_err(db_error)?;
-        sqlx::query("BEGIN").execute(&mut *conn).await.map_err(db_error)?;
+        sqlx::query("BEGIN")
+            .execute(&mut *conn)
+            .await
+            .map_err(db_error)?;
 
         let setup = async {
             sqlx::query("SET LOCAL ROLE nukar_app")
@@ -53,9 +56,7 @@ impl RlsContextFactory for PostgresRlsContextFactory {
                         .await
                         .map_err(db_error)?;
                 if !matches!(active, Some((true,))) {
-                    return Err(AppError::Forbidden(
-                        "organization is suspended".into(),
-                    ));
+                    return Err(AppError::Forbidden("organization is suspended".into()));
                 }
             }
             Ok::<(), AppError>(())
@@ -99,13 +100,15 @@ impl ScopedContext for PostgresScopedContext {
         .await
         .map_err(db_error)?;
 
-        Ok(row.map(|(id, name, currency, timezone, is_active)| Organization {
-            id,
-            name,
-            currency,
-            timezone,
-            is_active,
-        }))
+        Ok(
+            row.map(|(id, name, currency, timezone, is_active)| Organization {
+                id,
+                name,
+                currency,
+                timezone,
+                is_active,
+            }),
+        )
     }
 
     async fn finish(&self) -> Result<(), AppError> {

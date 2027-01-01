@@ -101,8 +101,17 @@ async fn owner_creates_catalog_category_products_variants_modifier_groups_and_mo
     assert_eq!(body["modifier_groups"][0]["required"], true);
     assert_eq!(body["modifier_groups"][0]["min_selections"], 1);
     assert_eq!(body["modifier_groups"][0]["max_selections"], 1);
-    assert_eq!(body["modifier_groups"][0]["modifiers"].as_array().unwrap().len(), 2);
-    assert_eq!(body["modifier_groups"][1]["modifiers"][0]["price_delta_minor_units"], 8000);
+    assert_eq!(
+        body["modifier_groups"][0]["modifiers"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        body["modifier_groups"][1]["modifiers"][0]["price_delta_minor_units"],
+        8000
+    );
 
     // Read/list product detail.
     let (status, body) = send(
@@ -117,20 +126,24 @@ async fn owner_creates_catalog_category_products_variants_modifier_groups_and_mo
     .await;
     assert_eq!(status, StatusCode::OK, "get product body: {body}");
     assert_eq!(body["variants"].as_array().unwrap().len(), 2);
-    let (status, body) = send(
-        &app,
-        request("GET", "/api/v1/products", None, Some(&token)),
-    )
-    .await;
+    let (status, body) = send(&app, request("GET", "/api/v1/products", None, Some(&token))).await;
     assert_eq!(status, StatusCode::OK, "list products body: {body}");
-    assert!(body.as_array().unwrap().iter().any(|p| p["id"] == product_id));
+    assert!(body
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|p| p["id"] == product_id));
     let (status, body) = send(
         &app,
         request("GET", "/api/v1/categories", None, Some(&token)),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "list categories body: {body}");
-    assert!(body.as_array().unwrap().iter().any(|c| c["name"] == "Drinks"));
+    assert!(body
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["name"] == "Drinks"));
 
     // Product with no Variants gets one implicit default Variant.
     let (status, body) = send(
@@ -262,9 +275,17 @@ async fn owner_creates_catalog_category_products_variants_modifier_groups_and_mo
         ),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "get deactivated product body: {body}");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "get deactivated product body: {body}"
+    );
     assert_eq!(body["is_active"], false);
-    assert!(body["variants"].as_array().unwrap().iter().all(|v| v["is_active"] == false));
+    assert!(body["variants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|v| v["is_active"] == false));
 
     cleanup(&pool, &[owner_id], &[organization_id]).await;
 }
@@ -526,7 +547,11 @@ async fn delete_only_succeeds_for_never_sold_and_deactivate_is_separate() {
         ),
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT, "delete sold product body: {body}");
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "delete sold product body: {body}"
+    );
     let (status, body) = send(
         &app,
         request(
@@ -537,7 +562,11 @@ async fn delete_only_succeeds_for_never_sold_and_deactivate_is_separate() {
         ),
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT, "delete sold variant body: {body}");
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "delete sold variant body: {body}"
+    );
 
     let (status, body) = send(
         &app,
@@ -549,7 +578,11 @@ async fn delete_only_succeeds_for_never_sold_and_deactivate_is_separate() {
         ),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "deactivate sold product body: {body}");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "deactivate sold product body: {body}"
+    );
     assert_eq!(body["is_active"], false);
 
     cleanup(&pool, &[owner_id], &[organization_id]).await;

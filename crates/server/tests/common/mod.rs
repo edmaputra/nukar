@@ -13,7 +13,6 @@ use uuid::Uuid;
 use nukar_infrastructure::auth::hash_password;
 use nukar_infrastructure::persistence::postgres::{connect, migrate};
 
-
 pub const DB_URL: &str = "postgres://nukar:nukar_dev_password@127.0.0.1:5432/nukar";
 pub const JWT_SECRET: &str = "test-jwt-secret-32-bytes-minimum-000";
 pub const PASSWORD: &str = "correct-horse-battery-staple";
@@ -158,7 +157,9 @@ pub fn request(method: &str, uri: &str, body: Option<Value>, token: Option<&str>
         builder = builder.header("authorization", format!("Bearer {token}"));
     }
     builder
-        .body(Body::from(body.map(|value| value.to_string()).unwrap_or_default()))
+        .body(Body::from(
+            body.map(|value| value.to_string()).unwrap_or_default(),
+        ))
         .expect("build request")
 }
 

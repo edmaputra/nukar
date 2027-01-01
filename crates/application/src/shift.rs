@@ -75,7 +75,5 @@ pub async fn require_open_shift(
 ) -> Result<Shift, AppError> {
     repo.find_open_shift(organization_id, store_id, cashier_user_id)
         .await?
-        .ok_or_else(|| {
-            AppError::NotFound("no open shift for this cashier at this store".into())
-        })
+        .ok_or_else(|| AppError::NotFound("no open shift for this cashier at this store".into()))
 }

@@ -2,10 +2,10 @@ use uuid::Uuid;
 
 use nukar_common::AppError;
 
-use crate::validate_email_and_password;
 use crate::ports::{
     OrganizationOnboarding, OrganizationProfile, PasswordHasher, PlatformRepository,
 };
+use crate::validate_email_and_password;
 
 #[derive(Debug, Clone)]
 pub struct OnboardOrganizationCommand {
@@ -46,12 +46,9 @@ pub async fn onboard_organization(
         return Err(AppError::BadRequest("store name is required".into()));
     }
 
-    let owner_email =
-        validate_email_and_password(&command.owner_email, &command.owner_password)?;
+    let owner_email = validate_email_and_password(&command.owner_email, &command.owner_password)?;
 
-    let currency = command
-        .currency
-        .unwrap_or_else(|| "IDR".to_string());
+    let currency = command.currency.unwrap_or_else(|| "IDR".to_string());
     if !currency.eq_ignore_ascii_case("IDR") {
         return Err(AppError::BadRequest("MVP supports IDR only".into()));
     }
@@ -71,9 +68,7 @@ pub async fn onboard_organization(
     }
     let tax_rate_minor_units = command.tax_rate_minor_units.unwrap_or(0);
     if tax_rate_minor_units < 0 {
-        return Err(AppError::BadRequest(
-            "tax rate must not be negative".into(),
-        ));
+        return Err(AppError::BadRequest("tax rate must not be negative".into()));
     }
 
     let owner_password_hash = hasher.hash(&command.owner_password)?;

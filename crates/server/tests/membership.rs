@@ -49,7 +49,10 @@ async fn owner_creates_cashier_user_with_store_scopes() {
 
     // New Cashier can sign in and receives Cashier permissions + Store scopes.
     let cashier_body = login(&app, &cashier_email, "cashier-password-123").await;
-    assert_eq!(cashier_body["active_organization_id"], organization_id.to_string());
+    assert_eq!(
+        cashier_body["active_organization_id"],
+        organization_id.to_string()
+    );
     assert_eq!(cashier_body["organizations"][0]["role"], "cashier");
     let cashier_token = cashier_body["access_token"].as_str().unwrap().to_string();
     let claims = decode_jwt_payload(&cashier_token);
@@ -61,7 +64,8 @@ async fn owner_creates_cashier_user_with_store_scopes() {
     assert_eq!(scopes.len(), 2);
     assert!(scopes
         .iter()
-        .all(|scope| scope["type"] == "store" && scope["organization_id"] == organization_id.to_string()));
+        .all(|scope| scope["type"] == "store"
+            && scope["organization_id"] == organization_id.to_string()));
     assert!(scopes
         .iter()
         .any(|scope| scope["store_id"] == store_a.to_string()));
@@ -84,7 +88,11 @@ async fn owner_creates_cashier_user_with_store_scopes() {
         ),
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT, "duplicate membership body: {body}");
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "duplicate membership body: {body}"
+    );
 
     // Unknown Store id is rejected.
     let (status, _) = send(
@@ -139,7 +147,11 @@ async fn owner_creates_cashier_user_with_store_scopes() {
         ),
     )
     .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "platform operator body: {body}");
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "platform operator body: {body}"
+    );
 
     // Cashier cannot create Memberships.
     let (status, _) = send(
@@ -201,7 +213,11 @@ async fn user_can_hold_owner_and_cashier_memberships_in_multiple_organizations()
         ),
     )
     .await;
-    assert_eq!(status, StatusCode::CREATED, "existing user membership body: {body}");
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "existing user membership body: {body}"
+    );
     assert_eq!(body["user_id"], user_a_id.to_string());
     assert_eq!(body["user_created"], false);
 

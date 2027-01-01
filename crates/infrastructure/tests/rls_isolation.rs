@@ -64,10 +64,7 @@ async fn cross_organization_read_is_fail_closed() {
         .fetch_optional(&pool)
         .await
         .expect("org A reads itself");
-    assert!(
-        row_a.is_some(),
-        "org A should be able to read its own row"
-    );
+    assert!(row_a.is_some(), "org A should be able to read its own row");
     assert_eq!(row_a.unwrap().0, org_a_id);
 
     // Session B: set RLS context to Org B.

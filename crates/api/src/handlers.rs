@@ -18,11 +18,11 @@ use nukar_application::catalog::{
 };
 use nukar_application::membership::{self, CreateCashierMembershipCommand};
 use nukar_application::onboarding::{self, OnboardOrganizationCommand};
-use nukar_application::shift;
 use nukar_application::ports::{
     EffectiveAccess, ModifierGroupDetail, OrganizationProfile, ProductDetail, ScopeSnapshot,
     ScopedContext,
 };
+use nukar_application::shift;
 use nukar_common::AppError;
 use nukar_domain::catalog::{Category, Modifier, Product, Variant};
 use nukar_domain::membership::Role;
@@ -465,8 +465,7 @@ pub async fn get_product(
     Path(product_id): Path<Uuid>,
 ) -> Result<Json<ProductDetailDto>, ApiError> {
     let organization_id = require_org_permission(&access, PERMISSION_CATALOG_READ)?;
-    let detail =
-        catalog::get_product(state.catalog.as_ref(), organization_id, product_id).await?;
+    let detail = catalog::get_product(state.catalog.as_ref(), organization_id, product_id).await?;
     Ok(Json(product_detail_dto(detail)))
 }
 
@@ -572,10 +571,7 @@ fn require_organization(access: &EffectiveAccess) -> Result<Uuid, AppError> {
         .ok_or_else(|| AppError::Forbidden("no active organization".into()))
 }
 
-fn require_org_permission(
-    access: &EffectiveAccess,
-    permission: &str,
-) -> Result<Uuid, ApiError> {
+fn require_org_permission(access: &EffectiveAccess, permission: &str) -> Result<Uuid, ApiError> {
     access.require_permission(permission)?;
     Ok(require_organization(access)?)
 }
